@@ -1,0 +1,80 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MetroFlow - Admin Dashboard</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+    <header>
+    <div class="theme-switch">
+        <button id="themeToggle" class="premium-toggle" aria-label="Switch theme">
+            <span class="toggle-label">DARK</span>
+            <span class="toggle-circle">&#9790;</span>
+        </button>
+    </div>
+        <h1>MetroFlow</h1>
+        <p>AI-Powered Real-Time Metro Crowd Monitoring</p>
+    </header>
+
+    <main>
+        <h2>Admin Dashboard</h2>
+
+        <div class="stats">
+            <div class="card">
+                <h3>Coach ID</h3>
+                <h2 id="coach">--</h2>
+            </div>
+
+            <div class="card">
+                <h3>Live Passengers</h3>
+                <h2 id="passengers">--</h2>
+            </div>
+
+            <div class="card">
+                <h3>Occupancy</h3>
+                <h2 id="occupancy">--%</h2>
+            </div>
+
+            <div class="card">
+                <h3>Crowd Status</h3>
+                <h2 id="status">--</h2>
+            </div>
+        </div>
+
+        <section class="chart-section">
+            <h2>Passenger Count Analytics</h2>
+            <canvas id="crowdChart"></canvas>
+        </section>
+
+        <section class="records">
+            <h2>Recent Crowd Records</h2>
+            <table>
+                <thead>
+                    <tr>
+                        <th>Coach</th>
+                        <th>Passengers</th>
+                        <th>Capacity</th>
+                        <th>Occupancy</th>
+                        <th>Status</th>
+                        <th>Time</th>
+                    </tr>
+                </thead>
+                <tbody id="records"></tbody>
+            </table>
+        </section>
+
+        <p>Camera Status: <span id="cameraStatus">Unknown</span></p>
+        <p>Last Updated: <span id="lastUpdated">--</span></p>
+
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+    <script src="/static/dashboard.js"></script>
+</body>
+</html>
+
+
+
