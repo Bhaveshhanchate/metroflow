@@ -1,36 +1,168 @@
-﻿from flask import Flask, jsonify, render_template
+from flask import Flask, Response, jsonify, render_template, request
+import csv
+import io
 import sqlite3
 
 app = Flask(__name__)
+DB_PATH = "metroflow.db"
+
+
+def get_db_connection():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def build_filter_clause(coach_id):
+    if coach_id and coach_id != "ALL":
+        return "WHERE coach_id = ?", [coach_id]
+    return "", []
+
 
 @app.route("/")
 def home():
     return render_template("admin.html")
 
+
 @app.route("/admin")
 def admin():
     return render_template("admin.html")
 
+
 @app.route("/api/crowd")
 def crowd_data():
-    conn = sqlite3.connect("metroflow.db")
-    conn.row_factory = sqlite3.Row
+    coach_id = request.args.get("coach_id", "ALL").strip()
+    limit = request.args.get("limit", default=10, type=int)
+    limit = max(1, min(limit, 500))
 
-    records = conn.execute("""
+    where_clause, params = build_filter_clause(coach_id)
+
+    conn = get_db_connection()
+    records = conn.execute(
+        f"""
         SELECT * FROM crowd_records
-        ORDER BY id DESC LIMIT 10
-    """).fetchall()
-
+        {where_clause}
+        ORDER BY id DESC LIMIT ?
+        """,
+        (*params, limit),
+    ).fetchall()
     conn.close()
 
     data = []
-
     for record in records:
         item = dict(record)
         item["occupancy"] = round(item["occupancy"], 1)
         data.append(item)
 
     return jsonify(data)
+
+
+@app.route("/api/summary")
+def crowd_summary():
+    coach_id = request.args.get("coach_id", "ALL").strip()
+    limit = request.args.get("limit", default=60, type=int)
+    limit = max(1, min(limit, 500))
+
+    where_clause, params = build_filter_clause(coach_id)
+
+    conn = get_db_connection()
+
+    coaches = [
+        row["coach_id"]
+        for row in conn.execute(
+            "SELECT DISTINCT coach_id FROM crowd_records ORDER BY coach_id ASC"
+        ).fetchall()
+    ]
+
+    recent_rows = conn.execute(
+        f"""
+        SELECT * FROM crowd_records
+        {where_clause}
+        ORDER BY id DESC LIMIT ?
+        """,
+        (*params, limit),
+    ).fetchall()
+
+    conn.close()
+
+    if not recent_rows:
+        return jsonify({
+            "coaches": coaches,
+            "total_readings": 0,
+            "latest": None,
+            "avg_passengers": 0,
+            "peak_passengers": 0,
+            "avg_occupancy": 0.0,
+            "peak_occupancy": 0.0,
+            "status_counts": {"LOW": 0, "MODERATE": 0, "HIGH": 0, "CRITICAL": 0},
+        })
+
+    latest = dict(recent_rows[0])
+    latest["occupancy"] = round(latest["occupancy"], 1)
+
+    total = len(recent_rows)
+    passenger_counts = [r["passenger_count"] for r in recent_rows]
+    occupancies = [r["occupancy"] for r in recent_rows]
+
+    status_counts = {"LOW": 0, "MODERATE": 0, "HIGH": 0, "CRITICAL": 0}
+    for r in recent_rows:
+        st = (r["crowd_status"] or "").upper()
+        if st in status_counts:
+            status_counts[st] += 1
+
+    return jsonify({
+        "coaches": coaches,
+        "total_readings": total,
+        "latest": latest,
+        "avg_passengers": round(sum(passenger_counts) / total, 1),
+        "peak_passengers": max(passenger_counts),
+        "avg_occupancy": round(sum(occupancies) / total, 1),
+        "peak_occupancy": round(max(occupancies), 1),
+        "status_counts": status_counts,
+    })
+
+
+@app.route("/api/export")
+def export_csv():
+    coach_id = request.args.get("coach_id", "ALL").strip()
+    limit = request.args.get("limit", default=200, type=int)
+    limit = max(1, min(limit, 2000))
+
+    where_clause, params = build_filter_clause(coach_id)
+
+    conn = get_db_connection()
+    rows = conn.execute(
+        f"""
+        SELECT id, coach_id, passenger_count, capacity, occupancy, crowd_status, timestamp
+        FROM crowd_records
+        {where_clause}
+        ORDER BY id DESC LIMIT ?
+        """,
+        (*params, limit),
+    ).fetchall()
+    conn.close()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["ID", "Coach ID", "Passengers", "Capacity", "Occupancy (%)", "Status", "Timestamp (UTC)"])
+    for r in rows:
+        writer.writerow([
+            r["id"],
+            r["coach_id"],
+            r["passenger_count"],
+            r["capacity"],
+            round(r["occupancy"], 1),
+            r["crowd_status"],
+            r["timestamp"],
+        ])
+
+    filename = f"metroflow_{coach_id.lower()}_records.csv"
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000)
