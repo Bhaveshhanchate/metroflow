@@ -1,9 +1,12 @@
-from flask import Flask, Response, jsonify, render_template, request
+﻿from flask import Flask, Response, jsonify, render_template, request
 import csv
 import io
 import os
 import sqlite3
 import time
+from datetime import datetime, timezone
+from config import COACHES
+from guidance import recommend_coach
 
 app = Flask(__name__)
 app.config["TEMPLATES_AUTO_RELOAD"] = True
@@ -72,57 +75,99 @@ DEFAULT_COACHES = ["C1", "C2", "C3", "C4"]
 
 
 def fetch_coaches_overview(conn):
-    """Return all coach IDs, per-coach latest status, and the least-crowded suggested coach."""
-    db_coaches = [
-        row["coach_id"]
-        for row in conn.execute(
-            "SELECT DISTINCT coach_id FROM crowd_records ORDER BY coach_id ASC"
-        ).fetchall()
-    ]
-    coaches = list(DEFAULT_COACHES)
-    for c in db_coaches:
-        if c not in coaches:
-            coaches.append(c)
-
-    latest_per_coach_rows = conn.execute("""
-        SELECT * FROM crowd_records
-        WHERE id IN (
-            SELECT MAX(id) FROM crowd_records GROUP BY coach_id
-        )
-    """).fetchall()
-    latest_by_coach = {row["coach_id"]: dict(row) for row in latest_per_coach_rows}
-
+    coaches = list(COACHES.keys())
     coaches_detail = []
+
     for cid in coaches:
-        rec = latest_by_coach.get(cid)
-        if rec:
-            coaches_detail.append({
-                "coach_id": cid,
-                "passenger_count": rec["passenger_count"],
-                "capacity": rec["capacity"],
-                "occupancy": round(rec["occupancy"], 1),
-                "crowd_status": rec["crowd_status"],
-                "timestamp": rec["timestamp"],
-                "has_data": True,
-            })
+        config = COACHES[cid]
+
+        record = conn.execute("""
+            SELECT * FROM crowd_records
+            WHERE coach_id = ?
+            ORDER BY id DESC LIMIT 1
+        """, (cid,)).fetchone()
+
+        if record:
+            item = dict(record)
+            item["occupancy"] = round(item["occupancy"], 1)
+            item["has_data"] = True
+
+            try:
+                timestamp = datetime.fromisoformat(item["timestamp"])
+                if timestamp.tzinfo is None:
+                    timestamp = timestamp.replace(tzinfo=timezone.utc)
+
+                age = (datetime.now(timezone.utc) - timestamp).total_seconds()
+                item["camera_status"] = (
+                    "ONLINE" if 0 <= age <= 15 else "OFFLINE"
+                )
+            except (TypeError, ValueError):
+                item["camera_status"] = "OFFLINE"
         else:
-            coaches_detail.append({
+            item = {
                 "coach_id": cid,
                 "passenger_count": 0,
-                "capacity": 20,
+                "capacity": config["capacity"],
                 "occupancy": 0.0,
                 "crowd_status": "NO DATA",
                 "timestamp": None,
                 "has_data": False,
-            })
+                "camera_status": "OFFLINE"
+            }
 
-    active_coaches = [c for c in coaches_detail if c["has_data"]]
-    suggested_coach = (
-        min(active_coaches, key=lambda c: (c["occupancy"], c["passenger_count"], c["coach_id"]))
-        if active_coaches
-        else None
-    )
+        item["position"] = config["position"]
+        coaches_detail.append(item)
+
+    eligible = [
+        c for c in coaches_detail
+        if c["has_data"]
+        and c["camera_status"] == "ONLINE"
+        and c["crowd_status"] != "CRITICAL"
+        and c["occupancy"] <= 90
+    ]
+
+    suggested_coach = recommend_coach(eligible, 1)
+
+    if suggested_coach:
+        details = next(
+            c for c in eligible
+            if c["coach_id"] == suggested_coach["coach_id"]
+        )
+        suggested_coach = {**details, **suggested_coach}
+
     return coaches, coaches_detail, suggested_coach
+
+
+@app.route("/api/guidance")
+def passenger_guidance():
+    try:
+        position = int(request.args.get("position", "1"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid platform position"}), 400
+
+    if position not in [1, 2, 3, 4]:
+        return jsonify({"error": "Invalid platform position"}), 400
+
+    conn = get_db_connection()
+    _, coaches, _ = fetch_coaches_overview(conn)
+    conn.close()
+
+    eligible = [
+        c for c in coaches
+        if c["has_data"]
+        and c["camera_status"] == "ONLINE"
+        and c["crowd_status"] != "CRITICAL"
+        and c["occupancy"] <= 90
+    ]
+
+    recommended = recommend_coach(eligible, position)
+
+    return jsonify({
+        "passenger_position": position,
+        "recommended_coach": recommended,
+        "message": "Recommended coach found" if recommended
+        else "No reliable coach recommendation available"
+    })
 
 
 @app.route("/api/summary")
@@ -255,3 +300,4 @@ def dev_version():
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=True)
+

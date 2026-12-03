@@ -1,63 +1,115 @@
-import os
+﻿import os
 import cv2
+import argparse
+from config import COACHES
 import time
 from ultralytics import YOLO
 from collections import deque
 from save_data import save_crowd_data
+from hybrid_detection import hybrid_count
+from crowd_status import stabilize_status
 
-model = YOLO("yolov8n.pt")
+model = YOLO("yolov8s.pt")
 video_source = os.getenv("METROFLOW_VIDEO_SOURCE", "0")
 if video_source.isdecimal():
     video_source = int(video_source)
 cap = cv2.VideoCapture(video_source)
 
-capacity = int(os.getenv("METROFLOW_CAPACITY", "20"))
-coach_id = os.getenv("METROFLOW_COACH_ID", "C1").strip().upper()
-count_history = deque(maxlen=5)
+parser = argparse.ArgumentParser()
+parser.add_argument("--coach", choices=COACHES.keys(), default="C1")
+args = parser.parse_args()
+coach_id = args.coach
+capacity = COACHES[coach_id]["capacity"]
+count_history = deque(maxlen=15)
+stable_count = None
+pending_count = None
+pending_since = 0
 last_saved = 0
+previous_status = None
 
-while cap.isOpened():
+cv2.namedWindow("MetroFlow - AI Tracking", cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+cv2.resizeWindow("MetroFlow - AI Tracking", 960, 540)
+
+while True:
     ret, frame = cap.read()
 
     if not ret:
-        break
+        print(f"{coach_id} Camera Disconnected. Retrying...")
+        cap.release()
+
+        count_history.clear()
+        stable_count = None
+        pending_count = None
+        pending_since = 0
+        previous_status = None
+        last_saved = 0
+
+        if hasattr(model.predictor, "trackers"):
+            for tracker in model.predictor.trackers:
+                tracker.reset()
+
+        if cv2.waitKey(5000) & 0xFF == ord("q"):
+            break
+
+        cap = cv2.VideoCapture(video_source)
+
+        if cap.isOpened():
+            print(f"{coach_id} Camera Reconnected")
+
+        continue
 
     results = model.track(
         frame,
         persist=True,
         tracker="bytetrack.yaml",
         classes=[0],
-        conf=0.5,
+        conf=0.3,
+        imgsz=960,
         verbose=False
     )
 
     boxes = results[0].boxes
-    raw_count = len(boxes) if boxes.id is not None else 0
+    person_boxes = boxes.xyxy.cpu().numpy()
+    raw_count, extra_faces = hybrid_count(frame, person_boxes)
 
     count_history.append(raw_count)
-    count = round(sum(count_history) / len(count_history))
+    candidate = round(sum(count_history) / len(count_history))
+
+    if stable_count is None:
+        stable_count = candidate
+
+    if candidate == stable_count:
+        pending_count = None
+    elif candidate != pending_count:
+        pending_count = candidate
+        pending_since = time.monotonic()
+    elif time.monotonic() - pending_since >= 3:
+        stable_count = candidate
+        pending_count = None
+
+    count = stable_count
 
     occupancy = (count / capacity) * 100
 
-    if occupancy <= 40:
-        status = "LOW"
-        color = (0, 255, 0)
-    elif occupancy <= 70:
-        status = "MODERATE"
-        color = (0, 255, 255)
-    elif occupancy <= 90:
-        status = "HIGH"
-        color = (0, 165, 255)
-    else:
-        status = "CRITICAL"
-        color = (0, 0, 255)
+    status = stabilize_status(occupancy, previous_status)
+    previous_status = status
 
+    colors = {
+        "LOW": (0, 255, 0),
+        "MODERATE": (0, 255, 255),
+        "HIGH": (0, 165, 255),
+        "CRITICAL": (0, 0, 255)
+    }
+
+    color = colors[status]
     if time.monotonic() - last_saved >= 5:
         save_crowd_data(coach_id, count, capacity, occupancy, status)
         print(f"Data Saved: {coach_id} | {count} | {occupancy:.1f}% | {status}")
         last_saved = time.monotonic()
 
     frame = results[0].plot()
+    for x, y, w, h in extra_faces:
+        cv2.rectangle(frame, (x, y), (x+w, y+h), (0,255,0), 2)
 
     cv2.putText(frame, f"Passengers: {count}/{capacity}",
                 (20, 40), cv2.FONT_HERSHEY_SIMPLEX,
@@ -82,3 +134,11 @@ while cap.isOpened():
 
 cap.release()
 cv2.destroyAllWindows()
+
+
+
+
+
+
+
+
