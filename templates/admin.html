@@ -79,6 +79,20 @@
             <button id="dismissAlert" class="alert-close" type="button" aria-label="Dismiss alert">&times;</button>
         </div>
 
+        <section class="card suggested-card" aria-label="Suggested Coach">
+            <div class="suggested-top">
+                <div>
+                    <span class="suggested-label">SUGGESTED COACH TO BOARD</span>
+                    <h3 id="suggestedCoachTitle">Coach --</h3>
+                </div>
+                <span id="suggestedCoachStatus" class="pill no-data">--</span>
+            </div>
+            <p class="suggested-meta" id="suggestedCoachMeta">Waiting for coach telemetry...</p>
+            <div class="progress-track" aria-hidden="true">
+                <div class="progress-fill" id="suggestedCoachProgress"></div>
+            </div>
+        </section>
+
         <section class="stats" aria-label="Live metrics">
             <article class="card kpi-card">
                 <div class="card-head">
@@ -140,12 +154,22 @@
             </div>
         </section>
 
+        <section class="card coaches-section" aria-label="4-Coach Live Overview">
+            <div class="section-header">
+                <div>
+                    <h2>4-Coach Live Status</h2>
+                    <p class="section-sub">Tap any coach to filter dashboard</p>
+                </div>
+            </div>
+            <div id="coachGrid" class="coach-grid"></div>
+        </section>
+
         <section class="charts-grid">
             <article class="card chart-section">
                 <div class="section-header">
                     <div>
                         <h2>Passenger &amp; Occupancy Trend</h2>
-                        <p class="section-sub">Real-time smoothed detections over selected window</p>
+                        <p class="section-sub">Hourly average detections over selected window</p>
                     </div>
                     <div class="segmented" role="group" aria-label="Chart metric">
                         <button type="button" class="seg-btn active" data-metric="passengers">Passengers</button>

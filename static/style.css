@@ -555,6 +555,130 @@ body.dark .card:hover {
     color: var(--accent);
 }
 
+/* 4-Coach Overview Grid */
+.coaches-section {
+    margin-bottom: 14px;
+    padding: 14px;
+}
+
+.coach-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+}
+
+.coach-tile {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.coach-tile:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+}
+
+.coach-tile.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+}
+
+.coach-tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.coach-id {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.coach-metrics {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-variant-numeric: tabular-nums;
+}
+
+.coach-pass {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.coach-occ {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+}
+
+.pill.no-data {
+    background: var(--border);
+    color: var(--muted);
+}
+
+/* Suggested Coach Card */
+.suggested-card {
+    margin-bottom: 12px;
+    padding: 13px 14px;
+    border-color: var(--accent);
+    background: linear-gradient(135deg, var(--accent-soft), var(--card));
+}
+
+.suggested-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.suggested-label {
+    display: block;
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+}
+
+.suggested-top h3 {
+    margin: 2px 0 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.suggested-meta {
+    margin: 6px 0 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.best-tag {
+    font-size: 8.5px;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #ffffff;
+    margin-left: 4px;
+    vertical-align: middle;
+}
+
+body.dark .best-tag {
+    color: #081221;
+}
+
 /* Charts */
 .charts-grid {
     display: grid;

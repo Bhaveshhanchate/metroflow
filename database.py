@@ -1,7 +1,8 @@
-﻿import sqlite3
+import sqlite3
 
-conn = sqlite3.connect("metroflow.db")
+conn = sqlite3.connect("metroflow.db", timeout=10)
 cursor = conn.cursor()
+cursor.execute("PRAGMA journal_mode=WAL;")
 
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS crowd_records (
@@ -13,6 +14,11 @@ CREATE TABLE IF NOT EXISTS crowd_records (
     crowd_status TEXT NOT NULL,
     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
 )
+""")
+
+cursor.execute("""
+CREATE INDEX IF NOT EXISTS idx_crowd_coach_id
+ON crowd_records (coach_id, id DESC)
 """)
 
 conn.commit()

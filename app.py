@@ -19,7 +19,7 @@ WATCH_FILES = [
 
 
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -68,6 +68,63 @@ def crowd_data():
     return jsonify(data)
 
 
+DEFAULT_COACHES = ["C1", "C2", "C3", "C4"]
+
+
+def fetch_coaches_overview(conn):
+    """Return all coach IDs, per-coach latest status, and the least-crowded suggested coach."""
+    db_coaches = [
+        row["coach_id"]
+        for row in conn.execute(
+            "SELECT DISTINCT coach_id FROM crowd_records ORDER BY coach_id ASC"
+        ).fetchall()
+    ]
+    coaches = list(DEFAULT_COACHES)
+    for c in db_coaches:
+        if c not in coaches:
+            coaches.append(c)
+
+    latest_per_coach_rows = conn.execute("""
+        SELECT * FROM crowd_records
+        WHERE id IN (
+            SELECT MAX(id) FROM crowd_records GROUP BY coach_id
+        )
+    """).fetchall()
+    latest_by_coach = {row["coach_id"]: dict(row) for row in latest_per_coach_rows}
+
+    coaches_detail = []
+    for cid in coaches:
+        rec = latest_by_coach.get(cid)
+        if rec:
+            coaches_detail.append({
+                "coach_id": cid,
+                "passenger_count": rec["passenger_count"],
+                "capacity": rec["capacity"],
+                "occupancy": round(rec["occupancy"], 1),
+                "crowd_status": rec["crowd_status"],
+                "timestamp": rec["timestamp"],
+                "has_data": True,
+            })
+        else:
+            coaches_detail.append({
+                "coach_id": cid,
+                "passenger_count": 0,
+                "capacity": 20,
+                "occupancy": 0.0,
+                "crowd_status": "NO DATA",
+                "timestamp": None,
+                "has_data": False,
+            })
+
+    active_coaches = [c for c in coaches_detail if c["has_data"]]
+    suggested_coach = (
+        min(active_coaches, key=lambda c: (c["occupancy"], c["passenger_count"], c["coach_id"]))
+        if active_coaches
+        else None
+    )
+    return coaches, coaches_detail, suggested_coach
+
+
 @app.route("/api/summary")
 def crowd_summary():
     coach_id = request.args.get("coach_id", "ALL").strip()
@@ -77,13 +134,7 @@ def crowd_summary():
     where_clause, params = build_filter_clause(coach_id)
 
     conn = get_db_connection()
-
-    coaches = [
-        row["coach_id"]
-        for row in conn.execute(
-            "SELECT DISTINCT coach_id FROM crowd_records ORDER BY coach_id ASC"
-        ).fetchall()
-    ]
+    coaches, coaches_detail, suggested_coach = fetch_coaches_overview(conn)
 
     recent_rows = conn.execute(
         f"""
@@ -99,6 +150,8 @@ def crowd_summary():
     if not recent_rows:
         return jsonify({
             "coaches": coaches,
+            "coaches_detail": coaches_detail,
+            "suggested_coach": suggested_coach,
             "total_readings": 0,
             "latest": None,
             "avg_passengers": 0,
@@ -123,6 +176,8 @@ def crowd_summary():
 
     return jsonify({
         "coaches": coaches,
+        "coaches_detail": coaches_detail,
+        "suggested_coach": suggested_coach,
         "total_readings": total,
         "latest": latest,
         "avg_passengers": round(sum(passenger_counts) / total, 1),
@@ -173,6 +228,18 @@ def export_csv():
         mimetype="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"},
     )
+
+
+@app.route("/api/coaches")
+def coaches_overview():
+    conn = get_db_connection()
+    _, coaches_detail, suggested_coach = fetch_coaches_overview(conn)
+    conn.close()
+
+    return jsonify({
+        "coaches": coaches_detail,
+        "suggested_coach": suggested_coach,
+    })
 
 
 @app.route("/api/dev/version")

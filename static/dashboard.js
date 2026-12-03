@@ -218,6 +218,46 @@ function renderTable(records) {
     });
 }
 
+function formatHourBucket(timestamp) {
+    const d = new Date(timestamp.replace(" ", "T") + "Z");
+    const istKey = d.toLocaleString("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        hour12: false
+    });
+    const label = d.toLocaleTimeString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        hour: "numeric",
+        hour12: true
+    });
+    return { key: istKey, label };
+}
+
+function aggregateByHour(records) {
+    const ordered = [...records].reverse();
+    const buckets = new Map();
+
+    ordered.forEach(item => {
+        const { key, label } = formatHourBucket(item.timestamp);
+        if (!buckets.has(key)) {
+            buckets.set(key, { label, passSum: 0, occSum: 0, count: 0 });
+        }
+        const b = buckets.get(key);
+        b.passSum += item.passenger_count;
+        b.occSum += item.occupancy;
+        b.count += 1;
+    });
+
+    return Array.from(buckets.values()).map(b => ({
+        label: b.label,
+        passengers: Number((b.passSum / b.count).toFixed(1)),
+        occupancy: Number((b.occSum / b.count).toFixed(1))
+    }));
+}
+
 function renderCharts(records) {
     const isDark = document.body.classList.contains("dark");
     const textColor = isDark ? "#a1a1aa" : "#475569";
@@ -225,12 +265,12 @@ function renderCharts(records) {
     const lineColor = isDark ? "#38bdf8" : "#0284c7";
     const fillColor = isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.12)";
 
-    const ordered = [...records].reverse();
-    const labels = ordered.map(item => formatShortTime(item.timestamp));
-    const values = ordered.map(item =>
-        chartMetric === "occupancy" ? item.occupancy : item.passenger_count
+    const hourly = aggregateByHour(records);
+    const labels = hourly.map(item => item.label);
+    const values = hourly.map(item =>
+        chartMetric === "occupancy" ? item.occupancy : item.passengers
     );
-    const datasetLabel = chartMetric === "occupancy" ? "Occupancy (%)" : "Passenger Count";
+    const datasetLabel = chartMetric === "occupancy" ? "Avg Occupancy (%)" : "Avg Passengers";
 
     if (!crowdChart) {
         crowdChart = new Chart(document.getElementById("crowdChart"), {
@@ -287,6 +327,103 @@ function renderCharts(records) {
     }
 }
 
+function renderSuggestedCoach(suggested) {
+    const titleEl = document.getElementById("suggestedCoachTitle");
+    const statusEl = document.getElementById("suggestedCoachStatus");
+    const metaEl = document.getElementById("suggestedCoachMeta");
+    const progressEl = document.getElementById("suggestedCoachProgress");
+    if (!titleEl || !statusEl || !metaEl || !progressEl) return;
+
+    if (!suggested) {
+        titleEl.textContent = "No Coach Available";
+        statusEl.textContent = "NO DATA";
+        statusEl.className = "pill no-data";
+        metaEl.textContent = "Waiting for coach telemetry...";
+        progressEl.style.width = "0%";
+        progressEl.style.background = "var(--border)";
+        return;
+    }
+
+    titleEl.textContent = `Coach ${suggested.coach_id}`;
+    const stLower = (suggested.crowd_status || "").toLowerCase();
+    statusEl.textContent = suggested.crowd_status;
+    statusEl.className = `pill ${stLower}`;
+    metaEl.textContent = `${suggested.passenger_count}/${suggested.capacity} passengers \u2022 ${suggested.occupancy.toFixed(1)}% occupancy \u2022 Lowest crowd`;
+    const occVal = Math.min(100, Math.max(0, suggested.occupancy));
+    progressEl.style.width = `${occVal}%`;
+    progressEl.style.background = statusColor(suggested.crowd_status);
+}
+
+function renderCoachCards(coachesDetail, suggestedCoachId) {
+    const grid = document.getElementById("coachGrid");
+    if (!grid || !Array.isArray(coachesDetail)) return;
+    grid.replaceChildren();
+
+    const selectedCoach = coachFilter.value;
+
+    coachesDetail.forEach(item => {
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = `coach-tile${selectedCoach === item.coach_id ? " active" : ""}`;
+        tile.addEventListener("click", () => {
+            coachFilter.value = coachFilter.value === item.coach_id ? "ALL" : item.coach_id;
+            refreshDashboard();
+        });
+
+        const top = document.createElement("div");
+        top.className = "coach-tile-top";
+
+        const idEl = document.createElement("span");
+        idEl.className = "coach-id";
+        idEl.textContent = `Coach ${item.coach_id}`;
+        if (suggestedCoachId && item.coach_id === suggestedCoachId) {
+            const best = document.createElement("span");
+            best.className = "best-tag";
+            best.textContent = "BEST";
+            idEl.appendChild(best);
+        }
+
+        const stRaw = (item.crowd_status || "NO DATA").toUpperCase();
+        const stClass = stRaw === "NO DATA" ? "no-data" : stRaw.toLowerCase();
+        const pill = document.createElement("span");
+        pill.className = `pill ${stClass}`;
+        pill.textContent = stRaw;
+
+        top.appendChild(idEl);
+        top.appendChild(pill);
+
+        const metrics = document.createElement("div");
+        metrics.className = "coach-metrics";
+
+        const passEl = document.createElement("span");
+        passEl.className = "coach-pass";
+        passEl.textContent = item.has_data
+            ? `${item.passenger_count}/${item.capacity} pax`
+            : `--/${item.capacity} pax`;
+
+        const occEl = document.createElement("span");
+        occEl.className = "coach-occ";
+        occEl.textContent = item.has_data ? `${item.occupancy.toFixed(1)}%` : "--%";
+
+        metrics.appendChild(passEl);
+        metrics.appendChild(occEl);
+
+        const track = document.createElement("div");
+        track.className = "progress-track";
+        const fill = document.createElement("div");
+        fill.className = "progress-fill";
+        const occVal = item.has_data ? Math.min(100, Math.max(0, item.occupancy)) : 0;
+        fill.style.width = `${occVal}%`;
+        fill.style.background = item.has_data ? statusColor(item.crowd_status) : "var(--border)";
+        track.appendChild(fill);
+
+        tile.appendChild(top);
+        tile.appendChild(metrics);
+        tile.appendChild(track);
+        grid.appendChild(tile);
+    });
+}
+
 async function refreshDashboard() {
     const camera = document.getElementById("cameraStatus");
     const cameraDot = document.getElementById("cameraDot");
@@ -309,6 +446,8 @@ async function refreshDashboard() {
 
         latestRecords = data;
         updateCoachOptions(summary.coaches);
+        renderSuggestedCoach(summary.suggested_coach);
+        renderCoachCards(summary.coaches_detail, summary.suggested_coach ? summary.suggested_coach.coach_id : null);
 
         document.getElementById("peakOccupancy").textContent = `${summary.peak_occupancy.toFixed(1)}%`;
         document.getElementById("avgOccupancy").textContent = `${summary.avg_occupancy.toFixed(1)}%`;
@@ -316,9 +455,21 @@ async function refreshDashboard() {
         document.getElementById("totalReadings").textContent = summary.total_readings;
 
         if (data.length === 0) {
+            document.getElementById("coach").textContent = coach === "ALL" ? "--" : coach;
+            document.getElementById("coachMeta").textContent = "No readings yet";
+            document.getElementById("capacityTag").textContent = "CAP --";
+            document.getElementById("passengers").textContent = "--";
+            document.getElementById("passengerProgress").style.width = "0%";
+            document.getElementById("occupancy").textContent = "--%";
+            document.getElementById("occupancyMeta").textContent = "Avg --% \u2022 Peak --%";
+            const statusEl = document.getElementById("status");
+            statusEl.textContent = "NO DATA";
+            statusEl.className = "status-badge";
+            document.getElementById("lastUpdated").textContent = "--";
             camera.textContent = "NO DATA";
             camera.className = "status-text offline";
             cameraDot.classList.remove("online");
+            updateAlertBanner(null);
             renderTable([]);
             renderCharts([]);
             return;
