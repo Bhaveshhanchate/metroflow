@@ -1,8 +1,10 @@
-﻿import sqlite3
+import sqlite3
+
 
 def save_crowd_data(coach_id, count, capacity, occupancy, status):
-    conn = sqlite3.connect("metroflow.db")
+    conn = sqlite3.connect("metroflow.db", timeout=10)
     cursor = conn.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL;")
 
     cursor.execute("""
         INSERT INTO crowd_records

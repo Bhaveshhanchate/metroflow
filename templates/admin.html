@@ -1,80 +1,231 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MetroFlow - Admin Dashboard</title>
+    <title>MetroFlow - Operations Dashboard</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <div class="brand">
+                <div class="brand-mark" aria-hidden="true">M</div>
+                <div>
+                    <h1>MetroFlow</h1>
+                    <p>AI-Powered Real-Time Metro Crowd Monitoring</p>
+                </div>
+            </div>
 
-    <header>
-    <div class="theme-switch">
-        <button id="themeToggle" class="premium-toggle" aria-label="Switch theme">
-            <span class="toggle-label">DARK</span>
-            <span class="toggle-circle">&#9790;</span>
-        </button>
-    </div>
-        <h1>MetroFlow</h1>
-        <p>AI-Powered Real-Time Metro Crowd Monitoring</p>
+            <div class="topbar-actions">
+                <div class="status-pill-wrap">
+                    <span class="pulse-dot" id="cameraDot"></span>
+                    <span id="cameraStatus" class="status-text offline">Connecting...</span>
+                </div>
+
+                <button id="soundToggle" class="icon-btn" type="button" title="Toggle critical occupancy alert sound" aria-pressed="false">
+                    <span id="soundIcon">&#128263;</span>
+                    <span class="btn-label">Alerts Off</span>
+                </button>
+
+                <button id="themeToggle" class="premium-toggle" type="button" aria-label="Switch theme" aria-pressed="false">
+                    <span class="toggle-label">DARK</span>
+                    <span class="toggle-circle">&#9790;</span>
+                </button>
+            </div>
+        </div>
     </header>
 
     <main>
-        <h2>Admin Dashboard</h2>
-
-        <div class="stats">
-            <div class="card">
-                <h3>Coach ID</h3>
-                <h2 id="coach">--</h2>
+        <section class="toolbar">
+            <div class="toolbar-title">
+                <h2>Operations Dashboard</h2>
+                <span class="last-updated">Last updated: <strong id="lastUpdated">--</strong></span>
             </div>
 
-            <div class="card">
-                <h3>Live Passengers</h3>
-                <h2 id="passengers">--</h2>
-            </div>
+            <div class="toolbar-controls">
+                <label class="control-group">
+                    <span>Coach</span>
+                    <select id="coachFilter" aria-label="Filter by coach">
+                        <option value="ALL">All Coaches</option>
+                    </select>
+                </label>
 
-            <div class="card">
-                <h3>Occupancy</h3>
-                <h2 id="occupancy">--%</h2>
-            </div>
+                <label class="control-group">
+                    <span>Window</span>
+                    <select id="limitFilter" aria-label="Number of recent readings">
+                        <option value="10">Last 10</option>
+                        <option value="30" selected>Last 30</option>
+                        <option value="60">Last 60</option>
+                        <option value="120">Last 120</option>
+                    </select>
+                </label>
 
-            <div class="card">
-                <h3>Crowd Status</h3>
-                <h2 id="status">--</h2>
+                <button id="refreshToggle" class="btn-secondary active" type="button" aria-pressed="true">
+                    Live: 5s
+                </button>
+
+                <button id="exportCsvBtn" class="btn-primary" type="button">
+                    Export CSV
+                </button>
             </div>
+        </section>
+
+        <div id="alertBanner" class="alert-banner hidden" role="alert">
+            <div class="alert-content">
+                <span class="alert-badge" id="alertLevel">HIGH</span>
+                <span id="alertMessage">Coach occupancy is elevated.</span>
+            </div>
+            <button id="dismissAlert" class="alert-close" type="button" aria-label="Dismiss alert">&times;</button>
         </div>
 
-        <section class="chart-section">
-            <h2>Passenger Count Analytics</h2>
-            <canvas id="crowdChart"></canvas>
+        <section class="card suggested-card" aria-label="Suggested Coach">
+            <div class="suggested-top">
+                <div>
+                    <span class="suggested-label">SUGGESTED COACH TO BOARD</span>
+                    <h3 id="suggestedCoachTitle">Coach --</h3>
+                </div>
+                <span id="suggestedCoachStatus" class="pill no-data">--</span>
+            </div>
+            <p class="suggested-meta" id="suggestedCoachMeta">Waiting for coach telemetry...</p>
+            <div class="progress-track" aria-hidden="true">
+                <div class="progress-fill" id="suggestedCoachProgress"></div>
+            </div>
         </section>
 
-        <section class="records">
-            <h2>Recent Crowd Records</h2>
-            <table>
-                <thead>
-                    <tr>
-                        <th>Coach</th>
-                        <th>Passengers</th>
-                        <th>Capacity</th>
-                        <th>Occupancy</th>
-                        <th>Status</th>
-                        <th>Time</th>
-                    </tr>
-                </thead>
-                <tbody id="records"></tbody>
-            </table>
+        <section class="stats" aria-label="Live metrics">
+            <article class="card kpi-card">
+                <div class="card-head">
+                    <h3>Active Coach</h3>
+                    <span class="card-tag">LIVE</span>
+                </div>
+                <h2 id="coach">--</h2>
+                <p class="card-sub" id="coachMeta">Waiting for feed</p>
+            </article>
+
+            <article class="card kpi-card">
+                <div class="card-head">
+                    <h3>Live Passengers</h3>
+                    <span class="card-tag" id="capacityTag">CAP --</span>
+                </div>
+                <h2 id="passengers">--</h2>
+                <div class="progress-track" aria-hidden="true">
+                    <div class="progress-fill" id="passengerProgress"></div>
+                </div>
+            </article>
+
+            <article class="card kpi-card">
+                <div class="card-head">
+                    <h3>Occupancy</h3>
+                    <span class="card-tag">CURRENT</span>
+                </div>
+                <h2 id="occupancy">--%</h2>
+                <p class="card-sub" id="occupancyMeta">Avg --% &bull; Peak --%</p>
+            </article>
+
+            <article class="card kpi-card">
+                <div class="card-head">
+                    <h3>Crowd Status</h3>
+                    <span class="card-tag">THRESHOLD</span>
+                </div>
+                <div class="status-badge-wrap">
+                    <span id="status" class="status-badge">--</span>
+                </div>
+                <p class="card-sub" id="statusMeta">&le;40% Low &bull; &gt;90% Critical</p>
+            </article>
         </section>
 
-        <p>Camera Status: <span id="cameraStatus">Unknown</span></p>
-        <p>Last Updated: <span id="lastUpdated">--</span></p>
+        <section class="insights-strip" aria-label="Window summary">
+            <div class="insight-item">
+                <span class="insight-label">Window Peak Occupancy</span>
+                <strong id="peakOccupancy">--%</strong>
+            </div>
+            <div class="insight-item">
+                <span class="insight-label">Window Avg Occupancy</span>
+                <strong id="avgOccupancy">--%</strong>
+            </div>
+            <div class="insight-item">
+                <span class="insight-label">Window Avg Passengers</span>
+                <strong id="avgPassengers">--</strong>
+            </div>
+            <div class="insight-item">
+                <span class="insight-label">Readings in Window</span>
+                <strong id="totalReadings">--</strong>
+            </div>
+        </section>
 
+        <section class="card coaches-section" aria-label="4-Coach Live Overview">
+            <div class="section-header">
+                <div>
+                    <h2>4-Coach Live Status</h2>
+                    <p class="section-sub">Tap any coach to filter dashboard</p>
+                </div>
+            </div>
+            <div id="coachGrid" class="coach-grid"></div>
+        </section>
+
+        <section class="charts-grid">
+            <article class="card chart-section">
+                <div class="section-header">
+                    <div>
+                        <h2>Passenger &amp; Occupancy Trend</h2>
+                        <p class="section-sub">Hourly average detections over selected window</p>
+                    </div>
+                    <div class="segmented" role="group" aria-label="Chart metric">
+                        <button type="button" class="seg-btn active" data-metric="passengers">Passengers</button>
+                        <button type="button" class="seg-btn" data-metric="occupancy">Occupancy %</button>
+                    </div>
+                </div>
+                <div class="chart-wrap">
+                    <canvas id="crowdChart"></canvas>
+                </div>
+            </article>
+        </section>
+
+        <section class="card records">
+            <div class="section-header">
+                <div>
+                    <h2>Recent Crowd Records</h2>
+                    <p class="section-sub">Latest telemetry saved to SQLite</p>
+                </div>
+                <label class="control-group">
+                    <span>Status</span>
+                    <select id="statusFilter" aria-label="Filter table by crowd status">
+                        <option value="ALL">All Levels</option>
+                        <option value="LOW">Low</option>
+                        <option value="MODERATE">Moderate</option>
+                        <option value="HIGH">High</option>
+                        <option value="CRITICAL">Critical</option>
+                    </select>
+                </label>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Coach</th>
+                            <th>Passengers</th>
+                            <th>Capacity</th>
+                            <th>Occupancy</th>
+                            <th>Status</th>
+                            <th>Time (IST)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="records">
+                        <tr>
+                            <td colspan="6" class="empty-cell">Loading records...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="records-footer">
+                <button id="viewMoreRecordsBtn" class="btn-view-more hidden" type="button">View More</button>
+            </div>
+        </section>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
     <script src="/static/dashboard.js"></script>
 </body>
 </html>
-
-
-

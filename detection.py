@@ -11,8 +11,8 @@ if video_source.isdecimal():
     video_source = int(video_source)
 cap = cv2.VideoCapture(video_source)
 
-capacity = 20
-coach_id = "C1"
+capacity = int(os.getenv("METROFLOW_CAPACITY", "20"))
+coach_id = os.getenv("METROFLOW_COACH_ID", "C1").strip().upper()
 count_history = deque(maxlen=5)
 last_saved = 0
 
