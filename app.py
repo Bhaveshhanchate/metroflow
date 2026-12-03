@@ -1,10 +1,21 @@
 from flask import Flask, Response, jsonify, render_template, request
 import csv
 import io
+import os
 import sqlite3
+import time
 
 app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 DB_PATH = "metroflow.db"
+BOOT_ID = str(time.time_ns())
+WATCH_FILES = [
+    "app.py",
+    os.path.join("templates", "admin.html"),
+    os.path.join("static", "style.css"),
+    os.path.join("static", "dashboard.js"),
+]
 
 
 def get_db_connection():
@@ -164,5 +175,16 @@ def export_csv():
     )
 
 
+@app.route("/api/dev/version")
+def dev_version():
+    mtimes = []
+    for path in WATCH_FILES:
+        try:
+            mtimes.append(str(os.stat(path).st_mtime_ns))
+        except OSError:
+            mtimes.append("0")
+    return jsonify({"version": f"{BOOT_ID}:{'-'.join(mtimes)}"})
+
+
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000)
+    app.run(host="127.0.0.1", port=5000, debug=True)

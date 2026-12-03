@@ -8,15 +8,16 @@ const refreshToggle = document.getElementById("refreshToggle");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 const alertBanner = document.getElementById("alertBanner");
 const dismissAlertBtn = document.getElementById("dismissAlert");
+const viewMoreRecordsBtn = document.getElementById("viewMoreRecordsBtn");
 
 let chartMetric = "passengers";
 let autoRefreshEnabled = true;
 let soundEnabled = false;
 let alertDismissedForId = null;
 let lastAlertedId = null;
+let visibleRecordLimit = 5;
 let latestRecords = [];
 let crowdChart = null;
-let statusChart = null;
 
 // Theme: white/light is default; body.dark enables dark mode
 function updateTheme() {
@@ -32,10 +33,10 @@ if (localStorage.getItem("theme") === "dark") {
 }
 updateTheme();
 
-themeToggle.addEventListener("click", () => {
+    themeToggle.addEventListener("click", () => {
     document.body.classList.toggle("dark");
     updateTheme();
-    renderCharts(latestRecords, null);
+    renderCharts(latestRecords);
 });
 
 // Sound alert using Web Audio API (no external audio file needed)
@@ -158,10 +159,24 @@ function renderTable(records) {
         cell.colSpan = 6;
         cell.className = "empty-cell";
         cell.textContent = "No matching crowd records found.";
+        viewMoreRecordsBtn.classList.add("hidden");
         return;
     }
 
-    filtered.forEach(item => {
+    const visibleRows = filtered.slice(0, visibleRecordLimit);
+    if (filtered.length <= 5) {
+        viewMoreRecordsBtn.classList.add("hidden");
+    } else {
+        viewMoreRecordsBtn.classList.remove("hidden");
+        if (visibleRecordLimit < filtered.length) {
+            const remaining = filtered.length - visibleRecordLimit;
+            viewMoreRecordsBtn.textContent = `View More (${remaining} more)`;
+        } else {
+            viewMoreRecordsBtn.textContent = "Show Less";
+        }
+    }
+
+    visibleRows.forEach(item => {
         const row = tbody.insertRow();
         const stLower = (item.crowd_status || "").toLowerCase();
         const occVal = Math.min(100, Math.max(0, item.occupancy));
@@ -203,7 +218,7 @@ function renderTable(records) {
     });
 }
 
-function renderCharts(records, statusCounts) {
+function renderCharts(records) {
     const isDark = document.body.classList.contains("dark");
     const textColor = isDark ? "#a1a1aa" : "#475569";
     const gridColor = isDark ? "#262626" : "#e2e8f0";
@@ -270,46 +285,6 @@ function renderCharts(records, statusCounts) {
         crowdChart.options.plugins.legend.labels.color = textColor;
         crowdChart.update();
     }
-
-    if (statusCounts) {
-        const countsData = [
-            statusCounts.LOW || 0,
-            statusCounts.MODERATE || 0,
-            statusCounts.HIGH || 0,
-            statusCounts.CRITICAL || 0
-        ];
-
-        if (!statusChart) {
-            statusChart = new Chart(document.getElementById("statusChart"), {
-                type: "doughnut",
-                data: {
-                    labels: ["Low", "Moderate", "High", "Critical"],
-                    datasets: [{
-                        data: countsData,
-                        backgroundColor: ["#16a34a", "#ca8a04", "#ea580c", "#dc2626"],
-                        borderWidth: 0,
-                        hoverOffset: 6
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    cutout: "66%",
-                    animation: { duration: 500 },
-                    plugins: {
-                        legend: {
-                            position: "bottom",
-                            labels: { color: textColor, padding: 14, usePointStyle: true }
-                        }
-                    }
-                }
-            });
-        } else {
-            statusChart.data.datasets[0].data = countsData;
-            statusChart.options.plugins.legend.labels.color = textColor;
-            statusChart.update();
-        }
-    }
 }
 
 async function refreshDashboard() {
@@ -345,7 +320,7 @@ async function refreshDashboard() {
             camera.className = "status-text offline";
             cameraDot.classList.remove("online");
             renderTable([]);
-            renderCharts([], summary.status_counts);
+            renderCharts([]);
             return;
         }
 
@@ -386,7 +361,7 @@ async function refreshDashboard() {
 
         updateAlertBanner(latest);
         renderTable(data);
-        renderCharts(data, summary.status_counts);
+        renderCharts(data);
     } catch (err) {
         camera.textContent = "CONNECTION ERROR";
         camera.className = "status-text offline";
@@ -398,14 +373,31 @@ async function refreshDashboard() {
 // Event listeners
 coachFilter.addEventListener("change", refreshDashboard);
 limitFilter.addEventListener("change", refreshDashboard);
-statusFilter.addEventListener("change", () => renderTable(latestRecords));
+statusFilter.addEventListener("change", () => {
+    visibleRecordLimit = 5;
+    renderTable(latestRecords);
+});
+
+viewMoreRecordsBtn.addEventListener("click", () => {
+    const filterStatus = statusFilter.value;
+    const filteredCount = filterStatus === "ALL"
+        ? latestRecords.length
+        : latestRecords.filter(r => (r.crowd_status || "").toUpperCase() === filterStatus).length;
+
+    if (visibleRecordLimit < filteredCount) {
+        visibleRecordLimit += 10;
+    } else {
+        visibleRecordLimit = 5;
+    }
+    renderTable(latestRecords);
+});
 
 document.querySelectorAll(".seg-btn").forEach(btn => {
     btn.addEventListener("click", () => {
         document.querySelectorAll(".seg-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         chartMetric = btn.dataset.metric;
-        renderCharts(latestRecords, null);
+        renderCharts(latestRecords);
     });
 });
 
@@ -429,3 +421,22 @@ setInterval(() => {
         refreshDashboard();
     }
 }, 5000);
+
+// Live-reload watcher: reloads browser automatically when HTML, CSS, JS, or app.py changes
+let currentDevVersion = null;
+async function checkDevReload() {
+    try {
+        const res = await fetch("/api/dev/version", { cache: "no-store" });
+        if (!res.ok) return;
+        const { version } = await res.json();
+        if (currentDevVersion === null) {
+            currentDevVersion = version;
+        } else if (version !== currentDevVersion) {
+            window.location.reload();
+        }
+    } catch {
+        // Server may be restarting after an app.py edit; retry on next tick
+    }
+}
+checkDevReload();
+setInterval(checkDevReload, 800);
