@@ -1,4 +1,4 @@
-﻿from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 import csv
 import io
 import os
@@ -297,6 +297,9 @@ def dev_version():
             mtimes.append("0")
     return jsonify({"version": f"{BOOT_ID}:{'-'.join(mtimes)}"})
 
+
+from station_api import station_api
+app.register_blueprint(station_api)
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=True)

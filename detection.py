@@ -1,4 +1,5 @@
-﻿import os
+from alert_manager import update_alert
+import os
 import cv2
 import argparse
 from config import COACHES
@@ -104,6 +105,7 @@ while True:
     color = colors[status]
     if time.monotonic() - last_saved >= 5:
         save_crowd_data(coach_id, count, capacity, occupancy, status)
+        update_alert(coach_id, occupancy, status)
         print(f"Data Saved: {coach_id} | {count} | {occupancy:.1f}% | {status}")
         last_saved = time.monotonic()
 
