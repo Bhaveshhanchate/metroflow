@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MetroFlow - Create Account</title>
+    <link rel="icon" type="image/jpeg" href="/static/logo.jpg">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="auth-page">
+    <main class="auth-shell">
+        <div class="auth-header">
+            <img src="/static/logo.jpg" alt="MetroFlow logo" class="auth-logo">
+            <h1>MetroFlow</h1>
+        </div>
+
+        <section class="card auth-card">
+            <h2>Create Account</h2>
+
+            {% if error %}
+            <div class="auth-notice error" role="alert">
+                {{ error }}
+            </div>
+            {% endif %}
+
+            <form method="POST" action="/register" class="auth-form">
+                <label class="field-group">
+                    <span>Username</span>
+                    <input
+                        type="text"
+                        name="username"
+                        placeholder="e.g. Metro12"
+                        minlength="5"
+                        pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{5,}"
+                        title="At least 5 characters with uppercase, lowercase, and a number"
+                        required
+                        autocomplete="username"
+                    >
+                    <small class="field-hint">Enter at least 5 characters with uppercase (A-Z), lowercase (a-z), and a number (0-9).</small>
+                </label>
+
+                <label class="field-group">
+                    <span>Email</span>
+                    <input type="email" name="email" placeholder="you@example.com" required autocomplete="email">
+                </label>
+
+                <label class="field-group">
+                    <span>Password</span>
+                    <div class="password-wrap">
+                        <input id="regPassword" type="password" name="password" placeholder="At least 6 characters" minlength="6" required autocomplete="new-password">
+                        <button type="button" class="toggle-pw" data-target="regPassword" aria-label="Show password">Show</button>
+                    </div>
+                </label>
+
+                <label class="field-group">
+                    <span>Confirm Password</span>
+                    <div class="password-wrap">
+                        <input id="regConfirm" type="password" name="confirm_password" placeholder="Re-enter password" minlength="6" required autocomplete="new-password">
+                        <button type="button" class="toggle-pw" data-target="regConfirm" aria-label="Show password">Show</button>
+                    </div>
+                </label>
+
+                <button type="submit" class="btn-primary auth-submit">Create Account</button>
+            </form>
+
+            <a href="/login" class="auth-alt-btn">I already have an account</a>
+        </section>
+    </main>
+
+    <script>
+        document.querySelectorAll(".toggle-pw").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const input = document.getElementById(btn.dataset.target);
+                const show = input.type === "password";
+                input.type = show ? "text" : "password";
+                btn.textContent = show ? "Hide" : "Show";
+            });
+        });
+    </script>
+</body>
+</html>

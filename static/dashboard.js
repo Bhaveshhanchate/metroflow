@@ -1,4 +1,3 @@
-const themeToggle = document.getElementById("themeToggle");
 const soundToggle = document.getElementById("soundToggle");
 const soundIcon = document.getElementById("soundIcon");
 const coachFilter = document.getElementById("coachFilter");
@@ -9,6 +8,9 @@ const exportCsvBtn = document.getElementById("exportCsvBtn");
 const alertBanner = document.getElementById("alertBanner");
 const dismissAlertBtn = document.getElementById("dismissAlert");
 const viewMoreRecordsBtn = document.getElementById("viewMoreRecordsBtn");
+const fromStationSelect = document.getElementById("fromStationSelect");
+const toStationSelect = document.getElementById("toStationSelect");
+const swapStationsBtn = document.getElementById("swapStationsBtn");
 
 let chartMetric = "passengers";
 let autoRefreshEnabled = true;
@@ -16,28 +18,9 @@ let soundEnabled = false;
 let alertDismissedForId = null;
 let lastAlertedId = null;
 let visibleRecordLimit = 5;
+let selectedPlatformPosition = 1;
 let latestRecords = [];
 let crowdChart = null;
-
-// Theme: white/light is default; body.dark enables dark mode
-function updateTheme() {
-    const isDark = document.body.classList.contains("dark");
-    themeToggle.querySelector(".toggle-label").textContent = isDark ? "DARK" : "LIGHT";
-    themeToggle.querySelector(".toggle-circle").textContent = isDark ? "\u263E" : "\u2600";
-    themeToggle.setAttribute("aria-pressed", String(isDark));
-    localStorage.setItem("theme", isDark ? "dark" : "light");
-}
-
-if (localStorage.getItem("theme") === "dark") {
-    document.body.classList.add("dark");
-}
-updateTheme();
-
-    themeToggle.addEventListener("click", () => {
-    document.body.classList.toggle("dark");
-    updateTheme();
-    renderCharts(latestRecords);
-});
 
 // Sound alert using Web Audio API (no external audio file needed)
 function playCriticalChime() {
@@ -259,11 +242,10 @@ function aggregateByHour(records) {
 }
 
 function renderCharts(records) {
-    const isDark = document.body.classList.contains("dark");
-    const textColor = isDark ? "#a1a1aa" : "#475569";
-    const gridColor = isDark ? "#262626" : "#e2e8f0";
-    const lineColor = isDark ? "#38bdf8" : "#0284c7";
-    const fillColor = isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.12)";
+    const textColor = "#a1a1aa";
+    const gridColor = "#262626";
+    const lineColor = "#38bdf8";
+    const fillColor = "rgba(56, 189, 248, 0.16)";
 
     const hourly = aggregateByHour(records);
     const labels = hourly.map(item => item.label);
@@ -327,37 +309,194 @@ function renderCharts(records) {
     }
 }
 
-function renderSuggestedCoach(suggested) {
+function renderTrainStatus(trainData) {
+    const routeEl = document.getElementById("trainRouteLabel");
+    const titleEl = document.getElementById("trainTitle");
+    const simBadge = document.getElementById("simBadge");
+    const statusBadge = document.getElementById("trainStatusBadge");
+    const currEl = document.getElementById("currentStation");
+    const nextEl = document.getElementById("nextStation");
+    if (!routeEl || !titleEl || !statusBadge || !currEl || !nextEl) return;
+
+    if (!trainData || trainData.error) {
+        routeEl.textContent = "ROUTE --";
+        titleEl.childNodes[0].textContent = "Train -- ";
+        if (simBadge) simBadge.classList.add("hidden");
+        statusBadge.textContent = "UNAVAILABLE";
+        statusBadge.className = "pill no-data";
+        currEl.textContent = "--";
+        nextEl.textContent = "--";
+        return;
+    }
+
+    routeEl.textContent = (trainData.route || "METRO LINE").toUpperCase();
+    titleEl.childNodes[0].textContent = `Train ${trainData.train_id || "--"} `;
+    if (simBadge) simBadge.classList.toggle("hidden", !trainData.simulation);
+
+    const st = (trainData.status || "IDLE").toUpperCase();
+    statusBadge.textContent = st;
+    const stClass = st === "ARRIVED" || st === "BOARDING" || st === "IN_TRANSIT"
+        ? "low"
+        : st === "DELAYED"
+            ? "high"
+            : "no-data";
+    statusBadge.className = `pill ${stClass}`;
+
+    currEl.textContent = trainData.current_station || "--";
+    nextEl.textContent = trainData.next_station || "Terminus";
+}
+
+function renderTrainEvents(eventsData) {
+    const boardedEl = document.getElementById("latestBoarded");
+    const alightedEl = document.getElementById("latestAlighted");
+    const eventTypeEl = document.getElementById("latestEventType");
+    const listEl = document.getElementById("stationEventsList");
+    if (!boardedEl || !alightedEl || !eventTypeEl || !listEl) return;
+
+    const events = eventsData && Array.isArray(eventsData.events) ? eventsData.events : [];
+    listEl.replaceChildren();
+
+    if (events.length === 0) {
+        boardedEl.textContent = "+0";
+        alightedEl.textContent = "-0";
+        eventTypeEl.textContent = "NO EVENTS";
+        return;
+    }
+
+    const latest = events[0];
+    boardedEl.textContent = `+${latest.boarded ?? 0}`;
+    alightedEl.textContent = `-${latest.alighted ?? 0}`;
+    eventTypeEl.textContent = (latest.event_type || "--").toUpperCase();
+
+    events.slice(0, 3).forEach(ev => {
+        const row = document.createElement("div");
+        row.className = "event-row";
+
+        const st = document.createElement("span");
+        st.className = "event-station";
+        st.textContent = `${ev.station_name} (${ev.event_type})`;
+
+        const meta = document.createElement("span");
+        meta.className = "event-meta";
+        meta.textContent = `+${ev.boarded ?? 0} / -${ev.alighted ?? 0}`;
+
+        row.appendChild(st);
+        row.appendChild(meta);
+        listEl.appendChild(row);
+    });
+}
+
+function renderAlertsPanel(alertsData) {
+    const countBadge = document.getElementById("activeAlertsCount");
+    const listEl = document.getElementById("alertsList");
+    if (!countBadge || !listEl) return;
+
+    const activeCount = alertsData && typeof alertsData.active_count === "number"
+        ? alertsData.active_count
+        : 0;
+    const alerts = alertsData && Array.isArray(alertsData.alerts) ? alertsData.alerts : [];
+
+    countBadge.textContent = `${activeCount} ACTIVE`;
+    countBadge.className = `pill ${activeCount > 0 ? "critical" : "no-data"}`;
+    const navBadge = document.getElementById("navAlertBadge");
+    if (navBadge) {
+        navBadge.textContent = String(activeCount);
+        navBadge.classList.toggle("hidden", activeCount <= 0);
+    }
+    listEl.replaceChildren();
+
+    if (alerts.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty-inline";
+        empty.textContent = "No crowd alerts recorded.";
+        listEl.appendChild(empty);
+        return;
+    }
+
+    alerts.slice(0, 6).forEach(al => {
+        const row = document.createElement("div");
+        row.className = "alert-row";
+
+        const main = document.createElement("div");
+        main.className = "alert-row-main";
+
+        const title = document.createElement("span");
+        title.className = "alert-row-title";
+        title.textContent = `Coach ${al.coach_id} \u2022 ${al.occupancy.toFixed(1)}% (${al.crowd_status})`;
+
+        const timeEl = document.createElement("span");
+        timeEl.className = "alert-row-time";
+        timeEl.textContent = al.timestamp ? formatTime(al.timestamp) : "--";
+
+        main.appendChild(title);
+        main.appendChild(timeEl);
+
+        const pill = document.createElement("span");
+        const stLower = (al.status || "ACTIVE").toUpperCase() === "ACTIVE" ? "critical" : "low";
+        pill.className = `pill ${stLower}`;
+        pill.textContent = (al.status || "ACTIVE").toUpperCase();
+
+        row.appendChild(main);
+        row.appendChild(pill);
+        listEl.appendChild(row);
+    });
+}
+
+function renderSuggestedCoach(guidanceData, fallbackSuggested) {
     const titleEl = document.getElementById("suggestedCoachTitle");
     const statusEl = document.getElementById("suggestedCoachStatus");
     const metaEl = document.getElementById("suggestedCoachMeta");
     const progressEl = document.getElementById("suggestedCoachProgress");
     if (!titleEl || !statusEl || !metaEl || !progressEl) return;
 
-    if (!suggested) {
+    const rec = guidanceData && guidanceData.recommended_coach
+        ? guidanceData.recommended_coach
+        : fallbackSuggested;
+
+    if (!rec) {
         titleEl.textContent = "No Coach Available";
         statusEl.textContent = "NO DATA";
         statusEl.className = "pill no-data";
-        metaEl.textContent = "Waiting for coach telemetry...";
+        metaEl.textContent = (guidanceData && guidanceData.message) || "Waiting for online coach telemetry...";
         progressEl.style.width = "0%";
         progressEl.style.background = "var(--border)";
         return;
     }
 
-    titleEl.textContent = `Coach ${suggested.coach_id}`;
-    const stLower = (suggested.crowd_status || "").toLowerCase();
-    statusEl.textContent = suggested.crowd_status;
+    titleEl.textContent = `Coach ${rec.coach_id}`;
+    const stLower = (rec.crowd_status || "").toLowerCase();
+    statusEl.textContent = rec.crowd_status;
     statusEl.className = `pill ${stLower}`;
-    metaEl.textContent = `${suggested.passenger_count}/${suggested.capacity} passengers \u2022 ${suggested.occupancy.toFixed(1)}% occupancy \u2022 Lowest crowd`;
-    const occVal = Math.min(100, Math.max(0, suggested.occupancy));
+
+    const walkText = typeof rec.walking_distance === "number"
+        ? `Walk ${rec.walking_distance} coach(es)`
+        : "Lowest crowd";
+    const capText = rec.capacity ? `/${rec.capacity}` : "";
+    metaEl.textContent = `${rec.passenger_count}${capText} pax \u2022 ${rec.occupancy.toFixed(1)}% \u2022 ${walkText}`;
+    const occVal = Math.min(100, Math.max(0, rec.occupancy));
     progressEl.style.width = `${occVal}%`;
-    progressEl.style.background = statusColor(suggested.crowd_status);
+    progressEl.style.background = statusColor(rec.crowd_status);
 }
 
-function renderCoachCards(coachesDetail, suggestedCoachId) {
+function renderCoachCards(coachesDetail, suggestedCoachId, camerasList) {
     const grid = document.getElementById("coachGrid");
+    const camSummaryTag = document.getElementById("cameraSummaryTag");
     if (!grid || !Array.isArray(coachesDetail)) return;
     grid.replaceChildren();
+
+    const camByCoach = new Map();
+    let onlineCount = 0;
+    if (Array.isArray(camerasList)) {
+        camerasList.forEach(cam => {
+            camByCoach.set(cam.coach_id, cam);
+            if ((cam.status || "").toUpperCase() === "ONLINE") {
+                onlineCount += 1;
+            }
+        });
+    }
+    if (camSummaryTag) {
+        camSummaryTag.textContent = `${onlineCount}/${coachesDetail.length} CAM ONLINE`;
+    }
 
     const selectedCoach = coachFilter.value;
 
@@ -367,7 +506,22 @@ function renderCoachCards(coachesDetail, suggestedCoachId) {
         tile.className = `coach-tile${selectedCoach === item.coach_id ? " active" : ""}`;
         tile.addEventListener("click", () => {
             coachFilter.value = coachFilter.value === item.coach_id ? "ALL" : item.coach_id;
-            refreshDashboard();
+            if (fromStationSelect && toStationSelect) {
+    fromStationSelect.addEventListener("change", updateJourneyPlan);
+    toStationSelect.addEventListener("change", updateJourneyPlan);
+}
+
+if (swapStationsBtn && fromStationSelect && toStationSelect) {
+    swapStationsBtn.addEventListener("click", () => {
+        const tmp = fromStationSelect.value;
+        fromStationSelect.value = toStationSelect.value;
+        toStationSelect.value = tmp;
+        updateJourneyPlan();
+    });
+}
+
+loadStationsAndJourney();
+refreshDashboard();
         });
 
         const top = document.createElement("div");
@@ -417,11 +571,106 @@ function renderCoachCards(coachesDetail, suggestedCoachId) {
         fill.style.background = item.has_data ? statusColor(item.crowd_status) : "var(--border)";
         track.appendChild(fill);
 
+        const camInfo = camByCoach.get(item.coach_id);
+        const camStatus = ((camInfo && camInfo.status) || item.camera_status || "OFFLINE").toUpperCase();
+        const camRow = document.createElement("div");
+        camRow.className = "coach-cam-row";
+
+        const camLabel = document.createElement("span");
+        camLabel.textContent = camInfo ? camInfo.camera_id : `CAM-${item.coach_id}`;
+
+        const camPill = document.createElement("span");
+        camPill.className = "cam-pill";
+        const dot = document.createElement("span");
+        dot.className = `cam-dot ${camStatus === "ONLINE" ? "online" : camStatus === "NOT_STARTED" ? "not-started" : ""}`;
+        const camText = document.createElement("span");
+        camText.textContent = camStatus.replace("_", " ");
+        camPill.appendChild(dot);
+        camPill.appendChild(camText);
+
+        camRow.appendChild(camLabel);
+        camRow.appendChild(camPill);
+
         tile.appendChild(top);
         tile.appendChild(metrics);
         tile.appendChild(track);
+        tile.appendChild(camRow);
         grid.appendChild(tile);
     });
+}
+
+async function loadStationsAndJourney() {
+    if (!fromStationSelect || !toStationSelect) return;
+    const data = await fetchJsonSafe("/api/stations");
+    if (!data || !Array.isArray(data.stations) || data.stations.length === 0) return;
+
+    if (fromStationSelect.options.length === 0) {
+        data.stations.forEach((st, idx) => {
+            const optFrom = document.createElement("option");
+            optFrom.value = st.station_id;
+            optFrom.textContent = st.station_name;
+            fromStationSelect.appendChild(optFrom);
+
+            const optTo = document.createElement("option");
+            optTo.value = st.station_id;
+            optTo.textContent = st.station_name;
+            toStationSelect.appendChild(optTo);
+
+            if (idx === 0) fromStationSelect.value = st.station_id;
+            if (idx === data.stations.length - 1) toStationSelect.value = st.station_id;
+        });
+    }
+    await updateJourneyPlan();
+}
+
+async function updateJourneyPlan() {
+    if (!fromStationSelect || !toStationSelect) return;
+    const fromId = fromStationSelect.value;
+    const toId = toStationSelect.value;
+    if (!fromId || !toId) return;
+
+    const plan = await fetchJsonSafe(
+        `/api/journey?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}`
+    );
+    if (!plan || plan.error) return;
+
+    document.getElementById("journeyStops").textContent =
+        plan.stops === 0 ? "Same" : `${plan.stops} stop${plan.stops > 1 ? "s" : ""}`;
+    document.getElementById("journeyTime").textContent = `${plan.estimated_minutes} min`;
+    document.getElementById("journeyFare").textContent = `\u20B9${plan.fare_inr}`;
+
+    const platformLabel = document.getElementById("suggestedPlatformLabel");
+    if (platformLabel && plan.platform) {
+        const dirText = plan.direction ? ` \u2022 ${plan.direction.toUpperCase()}` : "";
+        platformLabel.textContent = `PLATFORM ${plan.platform}${dirText}`;
+    }
+
+    const pathEl = document.getElementById("journeyPath");
+    if (pathEl && Array.isArray(plan.path)) {
+        pathEl.replaceChildren();
+        plan.path.forEach((name, idx) => {
+            const chip = document.createElement("span");
+            chip.className = "path-chip";
+            chip.textContent = name;
+            pathEl.appendChild(chip);
+            if (idx < plan.path.length - 1) {
+                const sep = document.createElement("span");
+                sep.className = "path-sep";
+                sep.textContent = "\u2192";
+                pathEl.appendChild(sep);
+            }
+        });
+    }
+}
+
+async function fetchJsonSafe(url) {
+    try {
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) return null;
+        return await res.json();
+    } catch {
+        return null;
+    }
 }
 
 async function refreshDashboard() {
@@ -432,10 +681,16 @@ async function refreshDashboard() {
     const qs = `coach_id=${encodeURIComponent(coach)}&limit=${encodeURIComponent(limit)}`;
 
     try {
-        const [crowdRes, summaryRes] = await Promise.all([
-            fetch(`/api/crowd?${qs}`, { cache: "no-store" }),
-            fetch(`/api/summary?${qs}`, { cache: "no-store" })
-        ]);
+        const [crowdRes, summaryRes, trainData, eventsData, alertsData, camerasData, guidanceData] =
+            await Promise.all([
+                fetch(`/api/crowd?${qs}`, { cache: "no-store" }),
+                fetch(`/api/summary?${qs}`, { cache: "no-store" }),
+                fetchJsonSafe("/api/train/status"),
+                fetchJsonSafe("/api/train/events"),
+                fetchJsonSafe("/api/alerts"),
+                fetchJsonSafe("/api/cameras"),
+                fetchJsonSafe(`/api/guidance?position=${selectedPlatformPosition}`)
+            ]);
 
         if (!crowdRes.ok || !summaryRes.ok) {
             throw new Error("API unavailable");
@@ -444,10 +699,20 @@ async function refreshDashboard() {
         const data = await crowdRes.json();
         const summary = await summaryRes.json();
 
+        renderTrainStatus(trainData);
+        renderTrainEvents(eventsData);
+        renderAlertsPanel(alertsData);
+
         latestRecords = data;
         updateCoachOptions(summary.coaches);
-        renderSuggestedCoach(summary.suggested_coach);
-        renderCoachCards(summary.coaches_detail, summary.suggested_coach ? summary.suggested_coach.coach_id : null);
+
+        const activeRec = (guidanceData && guidanceData.recommended_coach) || summary.suggested_coach;
+        renderSuggestedCoach(guidanceData, summary.suggested_coach);
+        renderCoachCards(
+            summary.coaches_detail,
+            activeRec ? activeRec.coach_id : null,
+            camerasData ? camerasData.cameras : null
+        );
 
         document.getElementById("peakOccupancy").textContent = `${summary.peak_occupancy.toFixed(1)}%`;
         document.getElementById("avgOccupancy").textContent = `${summary.avg_occupancy.toFixed(1)}%`;
@@ -543,6 +808,44 @@ viewMoreRecordsBtn.addEventListener("click", () => {
     renderTable(latestRecords);
 });
 
+document.querySelectorAll(".nav-tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+        const target = tab.dataset.target;
+        document.querySelectorAll(".nav-tab").forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        document.querySelectorAll(".tab-panel").forEach(panel => {
+            panel.classList.toggle("active", panel.dataset.tab === target);
+        });
+        if (target === "stats" && crowdChart) {
+            crowdChart.resize();
+        }
+    });
+});
+
+document.querySelectorAll(".pos-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+        document.querySelectorAll(".pos-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedPlatformPosition = Number(btn.dataset.pos) || 1;
+        if (fromStationSelect && toStationSelect) {
+    fromStationSelect.addEventListener("change", updateJourneyPlan);
+    toStationSelect.addEventListener("change", updateJourneyPlan);
+}
+
+if (swapStationsBtn && fromStationSelect && toStationSelect) {
+    swapStationsBtn.addEventListener("click", () => {
+        const tmp = fromStationSelect.value;
+        fromStationSelect.value = toStationSelect.value;
+        toStationSelect.value = tmp;
+        updateJourneyPlan();
+    });
+}
+
+loadStationsAndJourney();
+refreshDashboard();
+    });
+});
+
 document.querySelectorAll(".seg-btn").forEach(btn => {
     btn.addEventListener("click", () => {
         document.querySelectorAll(".seg-btn").forEach(b => b.classList.remove("active"));
@@ -557,7 +860,22 @@ refreshToggle.addEventListener("click", () => {
     refreshToggle.classList.toggle("active", autoRefreshEnabled);
     refreshToggle.setAttribute("aria-pressed", String(autoRefreshEnabled));
     refreshToggle.textContent = autoRefreshEnabled ? "Live: 5s" : "Paused";
-    if (autoRefreshEnabled) refreshDashboard();
+    if (autoRefreshEnabled) if (fromStationSelect && toStationSelect) {
+    fromStationSelect.addEventListener("change", updateJourneyPlan);
+    toStationSelect.addEventListener("change", updateJourneyPlan);
+}
+
+if (swapStationsBtn && fromStationSelect && toStationSelect) {
+    swapStationsBtn.addEventListener("click", () => {
+        const tmp = fromStationSelect.value;
+        fromStationSelect.value = toStationSelect.value;
+        toStationSelect.value = tmp;
+        updateJourneyPlan();
+    });
+}
+
+loadStationsAndJourney();
+refreshDashboard();
 });
 
 exportCsvBtn.addEventListener("click", () => {
@@ -566,10 +884,40 @@ exportCsvBtn.addEventListener("click", () => {
     window.location.href = `/api/export?coach_id=${encodeURIComponent(coach)}&limit=${encodeURIComponent(limit)}`;
 });
 
+if (fromStationSelect && toStationSelect) {
+    fromStationSelect.addEventListener("change", updateJourneyPlan);
+    toStationSelect.addEventListener("change", updateJourneyPlan);
+}
+
+if (swapStationsBtn && fromStationSelect && toStationSelect) {
+    swapStationsBtn.addEventListener("click", () => {
+        const tmp = fromStationSelect.value;
+        fromStationSelect.value = toStationSelect.value;
+        toStationSelect.value = tmp;
+        updateJourneyPlan();
+    });
+}
+
+loadStationsAndJourney();
 refreshDashboard();
 setInterval(() => {
     if (autoRefreshEnabled) {
-        refreshDashboard();
+        if (fromStationSelect && toStationSelect) {
+    fromStationSelect.addEventListener("change", updateJourneyPlan);
+    toStationSelect.addEventListener("change", updateJourneyPlan);
+}
+
+if (swapStationsBtn && fromStationSelect && toStationSelect) {
+    swapStationsBtn.addEventListener("click", () => {
+        const tmp = fromStationSelect.value;
+        fromStationSelect.value = toStationSelect.value;
+        toStationSelect.value = tmp;
+        updateJourneyPlan();
+    });
+}
+
+loadStationsAndJourney();
+refreshDashboard();
     }
 }, 5000);
 

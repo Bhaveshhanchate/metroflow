@@ -1,15 +1,18 @@
 import time
-import sqlite3
+from db import get_db_connection
 from station_simulation import arrive_train, depart_train, arrive_next_station, passenger_event
+
 
 def run_simulation():
     print("MetroFlow Automatic Simulation Started")
 
     while True:
-        with sqlite3.connect("metroflow.db") as conn:
-            train = conn.execute(
-                "SELECT train_status FROM trains WHERE train_id='T101'"
-            ).fetchone()
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT train_status FROM trains WHERE train_id = %s", ("T101",))
+        train = cursor.fetchone()
+        cursor.close()
+        conn.close()
 
         if not train:
             break
@@ -45,6 +48,7 @@ def run_simulation():
             break
 
     print("Simulation Stopped")
+
 
 if __name__ == "__main__":
     try:

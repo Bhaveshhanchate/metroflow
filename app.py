@@ -1,30 +1,43 @@
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
+from functools import wraps
+from werkzeug.security import check_password_hash, generate_password_hash
 import csv
 import io
 import os
-import sqlite3
 import time
 from datetime import datetime, timezone
 from config import COACHES
+from db import db_session, ensure_database_and_tables, format_ts, get_db_connection
 from guidance import recommend_coach
 
 app = Flask(__name__)
+app.secret_key = os.getenv("METROFLOW_SECRET_KEY", "metroflow-dev-secret-key")
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
-DB_PATH = "metroflow.db"
 BOOT_ID = str(time.time_ns())
 WATCH_FILES = [
     "app.py",
     os.path.join("templates", "admin.html"),
+    os.path.join("templates", "login.html"),
+    os.path.join("templates", "register.html"),
     os.path.join("static", "style.css"),
     os.path.join("static", "dashboard.js"),
 ]
 
 
-def get_db_connection():
-    conn = sqlite3.connect(DB_PATH, timeout=10)
-    conn.row_factory = sqlite3.Row
-    return conn
+try:
+    ensure_database_and_tables()
+except Exception as exc:
+    print(f"[MetroFlow] MySQL init skipped/failed (check .env credentials): {exc}")
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if "user_id" not in session:
+            return redirect(url_for("register"))
+        return view(*args, **kwargs)
+    return wrapped
 
 
 def build_filter_clause(coach_id):
@@ -33,14 +46,114 @@ def build_filter_clause(coach_id):
     return "", []
 
 
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if "user_id" in session:
+        return redirect(url_for("home"))
+
+    error = None
+    registered = request.args.get("registered") == "1"
+
+    if request.method == "POST":
+        identifier = request.form.get("identifier", "").strip()
+        password = request.form.get("password", "")
+
+        if not identifier or not password:
+            error = "Please enter your username/email and password."
+        else:
+            conn = get_db_connection()
+            cur = conn.cursor(dictionary=True)
+            cur.execute(
+                "SELECT * FROM users WHERE LOWER(username) = LOWER(%s) OR LOWER(email) = LOWER(%s)",
+                (identifier, identifier),
+            )
+            user = cur.fetchone()
+            cur.close()
+            conn.close()
+
+            if user and check_password_hash(user["password_hash"], password):
+                session["user_id"] = user["id"]
+                session["username"] = user["username"]
+                return redirect(url_for("home"))
+            error = "Invalid username/email or password."
+
+    return render_template("login.html", error=error, registered=registered)
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if "user_id" in session:
+        return redirect(url_for("home"))
+
+    error = None
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        has_upper = any(ch.isupper() for ch in username)
+        has_lower = any(ch.islower() for ch in username)
+        has_digit = any(ch.isdigit() for ch in username)
+
+        if not username or not email or not password:
+            error = "All fields are required."
+        elif len(username) < 5 or not (has_upper and has_lower and has_digit):
+            error = "Username must be at least 5 characters and include uppercase, lowercase, and a number."
+        elif "@" not in email or "." not in email:
+            error = "Please enter a valid email address."
+        elif len(password) < 6:
+            error = "Password must be at least 6 characters."
+        elif password != confirm_password:
+            error = "Passwords do not match."
+        else:
+            with db_session() as conn:
+                cur = conn.cursor(dictionary=True)
+                cur.execute(
+                    "SELECT id FROM users WHERE LOWER(username) = LOWER(%s)",
+                    (username,),
+                )
+                existing_user = cur.fetchone()
+                if existing_user:
+                    cur.close()
+                    error = "This username is already taken. Please choose another."
+                else:
+                    cur.execute(
+                        "SELECT id FROM users WHERE LOWER(email) = LOWER(%s)",
+                        (email,),
+                    )
+                    existing_email = cur.fetchone()
+                    if existing_email:
+                        cur.close()
+                        error = "This email is already registered."
+                    else:
+                        cur.execute(
+                            "INSERT INTO users (username, email, password_hash) VALUES (%s, %s, %s)",
+                            (username, email, generate_password_hash(password)),
+                        )
+                        cur.close()
+                        return redirect(url_for("login", registered=1))
+
+    return render_template("register.html", error=error)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
 @app.route("/")
+@login_required
 def home():
-    return render_template("admin.html")
+    return render_template("admin.html", username=session.get("username"))
 
 
 @app.route("/admin")
+@login_required
 def admin():
-    return render_template("admin.html")
+    return render_template("admin.html", username=session.get("username"))
 
 
 @app.route("/api/crowd")
@@ -52,21 +165,24 @@ def crowd_data():
     where_clause, params = build_filter_clause(coach_id)
 
     conn = get_db_connection()
-    records = conn.execute(
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
         f"""
         SELECT * FROM crowd_records
         {where_clause}
-        ORDER BY id DESC LIMIT ?
+        ORDER BY id DESC LIMIT %s
         """,
         (*params, limit),
-    ).fetchall()
+    )
+    records = cur.fetchall()
+    cur.close()
     conn.close()
 
     data = []
     for record in records:
-        item = dict(record)
-        item["occupancy"] = round(item["occupancy"], 1)
-        data.append(item)
+        record["occupancy"] = round(record["occupancy"], 1)
+        record["timestamp"] = format_ts(record["timestamp"])
+        data.append(record)
 
     return jsonify(data)
 
@@ -77,15 +193,17 @@ DEFAULT_COACHES = ["C1", "C2", "C3", "C4"]
 def fetch_coaches_overview(conn):
     coaches = list(COACHES.keys())
     coaches_detail = []
+    cur = conn.cursor(dictionary=True)
 
     for cid in coaches:
         config = COACHES[cid]
 
-        record = conn.execute("""
+        cur.execute("""
             SELECT * FROM crowd_records
-            WHERE coach_id = ?
+            WHERE coach_id = %s
             ORDER BY id DESC LIMIT 1
-        """, (cid,)).fetchone()
+        """, (cid,))
+        record = cur.fetchone()
 
         if record:
             item = dict(record)
@@ -93,7 +211,8 @@ def fetch_coaches_overview(conn):
             item["has_data"] = True
 
             try:
-                timestamp = datetime.fromisoformat(item["timestamp"])
+                ts_val = item["timestamp"]
+                timestamp = ts_val if isinstance(ts_val, datetime) else datetime.fromisoformat(str(ts_val))
                 if timestamp.tzinfo is None:
                     timestamp = timestamp.replace(tzinfo=timezone.utc)
 
@@ -103,6 +222,8 @@ def fetch_coaches_overview(conn):
                 )
             except (TypeError, ValueError):
                 item["camera_status"] = "OFFLINE"
+
+            item["timestamp"] = format_ts(item["timestamp"])
         else:
             item = {
                 "coach_id": cid,
@@ -117,6 +238,8 @@ def fetch_coaches_overview(conn):
 
         item["position"] = config["position"]
         coaches_detail.append(item)
+
+    cur.close()
 
     eligible = [
         c for c in coaches_detail
@@ -181,15 +304,17 @@ def crowd_summary():
     conn = get_db_connection()
     coaches, coaches_detail, suggested_coach = fetch_coaches_overview(conn)
 
-    recent_rows = conn.execute(
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
         f"""
         SELECT * FROM crowd_records
         {where_clause}
-        ORDER BY id DESC LIMIT ?
+        ORDER BY id DESC LIMIT %s
         """,
         (*params, limit),
-    ).fetchall()
-
+    )
+    recent_rows = cur.fetchall()
+    cur.close()
     conn.close()
 
     if not recent_rows:
@@ -208,6 +333,7 @@ def crowd_summary():
 
     latest = dict(recent_rows[0])
     latest["occupancy"] = round(latest["occupancy"], 1)
+    latest["timestamp"] = format_ts(latest["timestamp"])
 
     total = len(recent_rows)
     passenger_counts = [r["passenger_count"] for r in recent_rows]
@@ -242,15 +368,18 @@ def export_csv():
     where_clause, params = build_filter_clause(coach_id)
 
     conn = get_db_connection()
-    rows = conn.execute(
+    cur = conn.cursor(dictionary=True)
+    cur.execute(
         f"""
         SELECT id, coach_id, passenger_count, capacity, occupancy, crowd_status, timestamp
         FROM crowd_records
         {where_clause}
-        ORDER BY id DESC LIMIT ?
+        ORDER BY id DESC LIMIT %s
         """,
         (*params, limit),
-    ).fetchall()
+    )
+    rows = cur.fetchall()
+    cur.close()
     conn.close()
 
     output = io.StringIO()
@@ -264,7 +393,7 @@ def export_csv():
             r["capacity"],
             round(r["occupancy"], 1),
             r["crowd_status"],
-            r["timestamp"],
+            format_ts(r["timestamp"]),
         ])
 
     filename = f"metroflow_{coach_id.lower()}_records.csv"

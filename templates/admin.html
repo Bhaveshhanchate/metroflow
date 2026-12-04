@@ -4,16 +4,16 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MetroFlow - Operations Dashboard</title>
+    <link rel="icon" type="image/jpeg" href="/static/logo.jpg">
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
     <header class="topbar">
         <div class="topbar-inner">
             <div class="brand">
-                <div class="brand-mark" aria-hidden="true">M</div>
+                <img src="/static/logo.jpg" alt="MetroFlow logo" class="brand-logo">
                 <div>
                     <h1>MetroFlow</h1>
-                    <p>AI-Powered Real-Time Metro Crowd Monitoring</p>
                 </div>
             </div>
 
@@ -28,10 +28,7 @@
                     <span class="btn-label">Alerts Off</span>
                 </button>
 
-                <button id="themeToggle" class="premium-toggle" type="button" aria-label="Switch theme" aria-pressed="false">
-                    <span class="toggle-label">DARK</span>
-                    <span class="toggle-circle">&#9790;</span>
-                </button>
+                <a href="/logout" class="logout-link" title="Sign out">Logout</a>
             </div>
         </div>
     </header>
@@ -79,13 +76,62 @@
             <button id="dismissAlert" class="alert-close" type="button" aria-label="Dismiss alert">&times;</button>
         </div>
 
-        <section class="card suggested-card" aria-label="Suggested Coach">
+        <div class="tab-panel active" data-tab="live">
+        <section class="card journey-card" aria-label="Journey Planner">
+            <div class="train-head">
+                <div>
+                    <span class="suggested-label">NAMMA METRO JOURNEY</span>
+                    <h3>Select Route</h3>
+                </div>
+                <button id="swapStationsBtn" class="swap-btn" type="button" title="Swap stations" aria-label="Swap current and destination stations">&#8645;</button>
+            </div>
+
+            <div class="journey-inputs">
+                <label class="field-group">
+                    <span>Current Station (From)</span>
+                    <select id="fromStationSelect" aria-label="Current station"></select>
+                </label>
+
+                <label class="field-group">
+                    <span>Destination Station (To)</span>
+                    <select id="toStationSelect" aria-label="Destination station"></select>
+                </label>
+            </div>
+
+            <div class="journey-summary">
+                <div class="boarding-stat">
+                    <span class="boarding-label">Stops</span>
+                    <strong id="journeyStops">--</strong>
+                </div>
+                <div class="boarding-stat">
+                    <span class="boarding-label">Est. Time</span>
+                    <strong id="journeyTime">--</strong>
+                </div>
+                <div class="boarding-stat">
+                    <span class="boarding-label">Fare</span>
+                    <strong class="low" id="journeyFare">--</strong>
+                </div>
+            </div>
+
+            <div id="journeyPath" class="journey-path"></div>
+        </section>
+
+        <section class="card suggested-card" aria-label="Suggested Platform and Coach">
             <div class="suggested-top">
                 <div>
-                    <span class="suggested-label">SUGGESTED COACH TO BOARD</span>
+                    <span class="suggested-label" id="suggestedPlatformLabel">PLATFORM 1 &bull; SUGGESTED COACH</span>
                     <h3 id="suggestedCoachTitle">Coach --</h3>
                 </div>
                 <span id="suggestedCoachStatus" class="pill no-data">--</span>
+            </div>
+            <div class="position-row">
+                <span class="position-label">Your Platform Position:</span>
+                <div class="segmented" id="positionSelector" role="group" aria-label="Platform position">
+                    <button type="button" class="pos-btn active" data-pos="1">P1</button>
+                    <button type="button" class="pos-btn" data-pos="2">P2</button>
+                    <button type="button" class="pos-btn" data-pos="3">P3</button>
+                    <button type="button" class="pos-btn" data-pos="4">P4</button>
+                </div>
             </div>
             <p class="suggested-meta" id="suggestedCoachMeta">Waiting for coach telemetry...</p>
             <div class="progress-track" aria-hidden="true">
@@ -93,6 +139,61 @@
             </div>
         </section>
 
+        <section class="card train-card" aria-label="Live Metro Route Tracking">
+            <div class="train-head">
+                <div>
+                    <span class="suggested-label" id="trainRouteLabel">ROUTE --</span>
+                    <h3 id="trainTitle">Train -- <span id="simBadge" class="sim-tag hidden">SIM</span></h3>
+                </div>
+                <span id="trainStatusBadge" class="pill no-data">--</span>
+            </div>
+
+            <div class="route-tracker">
+                <div class="station-box">
+                    <span class="station-tag">CURRENT STATION</span>
+                    <strong id="currentStation">--</strong>
+                </div>
+                <div class="route-arrow" aria-hidden="true">
+                    <span class="route-line"></span>
+                    <span class="route-dot"></span>
+                    <span class="route-line"></span>
+                </div>
+                <div class="station-box station-next">
+                    <span class="station-tag">NEXT STATION</span>
+                    <strong id="nextStation">--</strong>
+                </div>
+            </div>
+
+            <div class="boarding-strip">
+                <div class="boarding-stat">
+                    <span class="boarding-label">Boarded</span>
+                    <strong class="low" id="latestBoarded">+0</strong>
+                </div>
+                <div class="boarding-stat">
+                    <span class="boarding-label">Alighted</span>
+                    <strong class="high" id="latestAlighted">-0</strong>
+                </div>
+                <div class="boarding-stat">
+                    <span class="boarding-label">Last Event</span>
+                    <strong id="latestEventType">--</strong>
+                </div>
+            </div>
+
+            <div id="stationEventsList" class="events-list"></div>
+        </section>
+
+        <section class="card coaches-section" aria-label="4-Coach Live Overview">
+            <div class="section-header">
+                <div>
+                    <h2>4-Coach Live Status</h2>
+                </div>
+                <span id="cameraSummaryTag" class="card-tag">0/4 CAM ONLINE</span>
+            </div>
+            <div id="coachGrid" class="coach-grid"></div>
+        </section>
+        </div>
+
+        <div class="tab-panel" data-tab="stats">
         <section class="stats" aria-label="Live metrics">
             <article class="card kpi-card">
                 <div class="card-head">
@@ -154,22 +255,11 @@
             </div>
         </section>
 
-        <section class="card coaches-section" aria-label="4-Coach Live Overview">
-            <div class="section-header">
-                <div>
-                    <h2>4-Coach Live Status</h2>
-                    <p class="section-sub">Tap any coach to filter dashboard</p>
-                </div>
-            </div>
-            <div id="coachGrid" class="coach-grid"></div>
-        </section>
-
         <section class="charts-grid">
             <article class="card chart-section">
                 <div class="section-header">
                     <div>
                         <h2>Passenger &amp; Occupancy Trend</h2>
-                        <p class="section-sub">Hourly average detections over selected window</p>
                     </div>
                     <div class="segmented" role="group" aria-label="Chart metric">
                         <button type="button" class="seg-btn active" data-metric="passengers">Passengers</button>
@@ -181,12 +271,27 @@
                 </div>
             </article>
         </section>
+        </div>
 
+        <div class="tab-panel" data-tab="alerts">
+        <section class="card alerts-panel" aria-label="Live Alerts Panel">
+            <div class="section-header">
+                <div>
+                    <h2>Live Alerts Panel</h2>
+                </div>
+                <span id="activeAlertsCount" class="pill no-data">0 ACTIVE</span>
+            </div>
+            <div id="alertsList" class="alerts-list">
+                <p class="empty-inline">No crowd alerts recorded.</p>
+            </div>
+        </section>
+        </div>
+
+        <div class="tab-panel" data-tab="records">
         <section class="card records">
             <div class="section-header">
                 <div>
                     <h2>Recent Crowd Records</h2>
-                    <p class="section-sub">Latest telemetry saved to SQLite</p>
                 </div>
                 <label class="control-group">
                     <span>Status</span>
@@ -223,7 +328,28 @@
                 <button id="viewMoreRecordsBtn" class="btn-view-more hidden" type="button">View More</button>
             </div>
         </section>
+        </div>
     </main>
+
+    <nav class="bottom-nav" aria-label="Dashboard sections">
+        <button type="button" class="nav-tab active" data-target="live">
+            <span class="nav-icon">&#128647;</span>
+            <span class="nav-text">Live</span>
+        </button>
+        <button type="button" class="nav-tab" data-target="stats">
+            <span class="nav-icon">&#128202;</span>
+            <span class="nav-text">Stats</span>
+        </button>
+        <button type="button" class="nav-tab" data-target="alerts">
+            <span class="nav-icon">&#128276;</span>
+            <span class="nav-text">Alerts</span>
+            <span id="navAlertBadge" class="nav-badge hidden">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-target="records">
+            <span class="nav-icon">&#128203;</span>
+            <span class="nav-text">Records</span>
+        </button>
+    </nav>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
     <script src="/static/dashboard.js"></script>

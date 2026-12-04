@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MetroFlow - Sign In</title>
+    <link rel="icon" type="image/jpeg" href="/static/logo.jpg">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="auth-page">
+    <main class="auth-shell">
+        <div class="auth-header">
+            <img src="/static/logo.jpg" alt="MetroFlow logo" class="auth-logo">
+            <h1>MetroFlow</h1>
+        </div>
+
+        <section class="card auth-card">
+            <h2>Welcome Back</h2>
+
+            {% if registered %}
+            <div class="auth-notice success" role="status">
+                Account created successfully. Please sign in.
+            </div>
+            {% endif %}
+
+            {% if error %}
+            <div class="auth-notice error" role="alert">
+                {{ error }}
+            </div>
+            {% endif %}
+
+            <form method="POST" action="/login" class="auth-form">
+                <label class="field-group">
+                    <span>Username or Email</span>
+                    <input type="text" name="identifier" placeholder="Enter username or email" required autocomplete="username">
+                </label>
+
+                <label class="field-group">
+                    <span>Password</span>
+                    <div class="password-wrap">
+                        <input id="loginPassword" type="password" name="password" placeholder="Enter password" required autocomplete="current-password">
+                        <button type="button" class="toggle-pw" data-target="loginPassword" aria-label="Show password">Show</button>
+                    </div>
+                </label>
+
+                <button type="submit" class="btn-primary auth-submit">Sign In</button>
+            </form>
+
+            <a href="/register" class="auth-alt-btn">Create a new account</a>
+        </section>
+    </main>
+
+    <script>
+        document.querySelectorAll(".toggle-pw").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const input = document.getElementById(btn.dataset.target);
+                const show = input.type === "password";
+                input.type = show ? "text" : "password";
+                btn.textContent = show ? "Hide" : "Show";
+            });
+        });
+    </script>
+</body>
+</html>
