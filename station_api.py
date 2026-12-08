@@ -37,6 +37,14 @@ def journey_plan():
         ORDER BY rs.station_order ASC
     """)
     stations = cur.fetchall()
+    cur.execute("""
+        SELECT t.train_id, t.train_status, t.current_station, s.station_name, rs.station_order
+        FROM trains t
+        JOIN stations s ON t.current_station = s.station_id
+        JOIN route_stations rs ON t.route_id = rs.route_id AND t.current_station = rs.station_id
+        WHERE t.train_id = %s
+    """, ("T101",))
+    train = cur.fetchone()
     cur.close()
     conn.close()
 
@@ -57,6 +65,19 @@ def journey_plan():
         direction = f"Towards {stations[0]['station_name']}" if stations else ""
         platform = 2
 
+    upcoming_eta = "Schedule active"
+    if train:
+        diff = start["station_order"] - train["station_order"]
+        if diff == 0:
+            upcoming_eta = f"At {start['station_name']} now"
+        elif diff > 0 and platform == 1:
+            upcoming_eta = f"Arriving in ~{diff * 3} min ({diff} stop{'s' if diff > 1 else ''} away)"
+        elif diff < 0 and platform == 2:
+            d = abs(diff)
+            upcoming_eta = f"Arriving in ~{d * 3} min ({d} stop{'s' if d > 1 else ''} away)"
+        else:
+            upcoming_eta = "Next train in ~6 min"
+
     return jsonify({
         "from_station": start["station_name"],
         "to_station": end["station_name"],
@@ -66,6 +87,7 @@ def journey_plan():
         "fare_inr": 0 if stops == 0 else 10 + (stops * 5),
         "direction": direction,
         "platform": platform,
+        "upcoming_eta": upcoming_eta,
         "path": [s["station_name"] for s in segment],
     })
 

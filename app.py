@@ -190,6 +190,25 @@ def crowd_data():
 DEFAULT_COACHES = ["C1", "C2", "C3", "C4"]
 
 
+def compute_seat_standing(passenger_count, capacity, seats_total=None):
+    if seats_total is None:
+        seats_total = round(capacity * 0.6)
+    seats_total = min(seats_total, capacity)
+    standing_total = max(0, capacity - seats_total)
+    seats_occupied = min(passenger_count, seats_total)
+    seats_available = max(0, seats_total - seats_occupied)
+    standing_passengers = max(0, passenger_count - seats_total)
+    standing_available = max(0, standing_total - standing_passengers)
+    return {
+        "seats_total": seats_total,
+        "seats_occupied": seats_occupied,
+        "seats_available": seats_available,
+        "standing_total": standing_total,
+        "standing_passengers": standing_passengers,
+        "standing_available": standing_available,
+    }
+
+
 def fetch_coaches_overview(conn):
     coaches = list(COACHES.keys())
     coaches_detail = []
@@ -237,28 +256,52 @@ def fetch_coaches_overview(conn):
             }
 
         item["position"] = config["position"]
+        item.update(
+            compute_seat_standing(
+                item["passenger_count"],
+                item["capacity"],
+                config.get("seats"),
+            )
+        )
         coaches_detail.append(item)
 
     cur.close()
 
-    eligible = [
+    suggested_coach = select_suggested_coach(coaches_detail, 1)
+    return coaches, coaches_detail, suggested_coach
+
+
+def select_suggested_coach(coaches_detail, position=1):
+    eligible_online = [
         c for c in coaches_detail
         if c["has_data"]
         and c["camera_status"] == "ONLINE"
         and c["crowd_status"] != "CRITICAL"
         and c["occupancy"] <= 90
     ]
+    rec = recommend_coach(eligible_online, position)
+    if rec:
+        details = next(c for c in eligible_online if c["coach_id"] == rec["coach_id"])
+        return {**details, **rec, "stale": False}
 
-    suggested_coach = recommend_coach(eligible, 1)
+    fallback = [
+        c for c in coaches_detail
+        if c["has_data"] and c["crowd_status"] != "CRITICAL" and c["occupancy"] <= 90
+    ]
+    if not fallback:
+        return None
 
-    if suggested_coach:
-        details = next(
-            c for c in eligible
-            if c["coach_id"] == suggested_coach["coach_id"]
-        )
-        suggested_coach = {**details, **suggested_coach}
-
-    return coaches, coaches_detail, suggested_coach
+    best = min(
+        fallback,
+        key=lambda c: c["occupancy"] + abs(c["position"] - position) * 5,
+    )
+    distance = abs(best["position"] - position)
+    return {
+        **best,
+        "walking_distance": distance,
+        "score": round(best["occupancy"] + distance * 5, 2),
+        "stale": True,
+    }
 
 
 @app.route("/api/guidance")
@@ -275,21 +318,13 @@ def passenger_guidance():
     _, coaches, _ = fetch_coaches_overview(conn)
     conn.close()
 
-    eligible = [
-        c for c in coaches
-        if c["has_data"]
-        and c["camera_status"] == "ONLINE"
-        and c["crowd_status"] != "CRITICAL"
-        and c["occupancy"] <= 90
-    ]
-
-    recommended = recommend_coach(eligible, position)
+    recommended = select_suggested_coach(coaches, position)
 
     return jsonify({
         "passenger_position": position,
         "recommended_coach": recommended,
         "message": "Recommended coach found" if recommended
-        else "No reliable coach recommendation available"
+        else "No coach data available yet"
     })
 
 

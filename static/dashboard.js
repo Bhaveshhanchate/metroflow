@@ -1,5 +1,3 @@
-const soundToggle = document.getElementById("soundToggle");
-const soundIcon = document.getElementById("soundIcon");
 const coachFilter = document.getElementById("coachFilter");
 const limitFilter = document.getElementById("limitFilter");
 const statusFilter = document.getElementById("statusFilter");
@@ -14,44 +12,11 @@ const swapStationsBtn = document.getElementById("swapStationsBtn");
 
 let chartMetric = "passengers";
 let autoRefreshEnabled = true;
-let soundEnabled = false;
 let alertDismissedForId = null;
-let lastAlertedId = null;
 let visibleRecordLimit = 5;
 let selectedPlatformPosition = 1;
 let latestRecords = [];
 let crowdChart = null;
-
-// Sound alert using Web Audio API (no external audio file needed)
-function playCriticalChime() {
-    if (!soundEnabled) return;
-    try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(880, ctx.currentTime);
-        osc.frequency.setValueAtTime(660, ctx.currentTime + 0.14);
-        gain.gain.setValueAtTime(0.08, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.35);
-    } catch (e) {
-        console.warn("Audio alert unavailable:", e);
-    }
-}
-
-soundToggle.addEventListener("click", () => {
-    soundEnabled = !soundEnabled;
-    soundToggle.classList.toggle("active", soundEnabled);
-    soundToggle.setAttribute("aria-pressed", String(soundEnabled));
-    soundIcon.textContent = soundEnabled ? "\uD83D\uDD14" : "\uD83D\uDD15";
-    soundToggle.querySelector(".btn-label").textContent = soundEnabled ? "Alerts On" : "Alerts Off";
-});
 
 function formatTime(timestamp) {
     return new Date(timestamp.replace(" ", "T") + "Z").toLocaleString("en-IN", {
@@ -110,11 +75,6 @@ function updateAlertBanner(latest) {
         document.getElementById("alertLevel").textContent = st;
         document.getElementById("alertMessage").textContent =
             `Coach ${latest.coach_id} is at ${latest.occupancy.toFixed(1)}% occupancy (${latest.passenger_count}/${latest.capacity} passengers).`;
-
-        if (st === "CRITICAL" && lastAlertedId !== latest.id) {
-            lastAlertedId = latest.id;
-            playCriticalChime();
-        }
     } else {
         alertBanner.classList.add("hidden");
     }
@@ -446,6 +406,8 @@ function renderSuggestedCoach(guidanceData, fallbackSuggested) {
     const titleEl = document.getElementById("suggestedCoachTitle");
     const statusEl = document.getElementById("suggestedCoachStatus");
     const metaEl = document.getElementById("suggestedCoachMeta");
+    const seatsEl = document.getElementById("suggestedSeats");
+    const standingEl = document.getElementById("suggestedStanding");
     const progressEl = document.getElementById("suggestedCoachProgress");
     if (!titleEl || !statusEl || !metaEl || !progressEl) return;
 
@@ -458,6 +420,8 @@ function renderSuggestedCoach(guidanceData, fallbackSuggested) {
         statusEl.textContent = "NO DATA";
         statusEl.className = "pill no-data";
         metaEl.textContent = (guidanceData && guidanceData.message) || "Waiting for online coach telemetry...";
+        if (seatsEl) seatsEl.textContent = "--/--";
+        if (standingEl) standingEl.textContent = "--/--";
         progressEl.style.width = "0%";
         progressEl.style.background = "var(--border)";
         return;
@@ -472,7 +436,14 @@ function renderSuggestedCoach(guidanceData, fallbackSuggested) {
         ? `Walk ${rec.walking_distance} coach(es)`
         : "Lowest crowd";
     const capText = rec.capacity ? `/${rec.capacity}` : "";
-    metaEl.textContent = `${rec.passenger_count}${capText} pax \u2022 ${rec.occupancy.toFixed(1)}% \u2022 ${walkText}`;
+    const staleText = rec.stale ? " \u2022 Last recorded" : "";
+    metaEl.textContent = `${rec.passenger_count}${capText} pax \u2022 ${rec.occupancy.toFixed(1)}% \u2022 ${walkText}${staleText}`;
+    if (seatsEl && typeof rec.seats_available === "number") {
+        seatsEl.textContent = `${rec.seats_available}/${rec.seats_total} free`;
+    }
+    if (standingEl && typeof rec.standing_available === "number") {
+        standingEl.textContent = `${rec.standing_available}/${rec.standing_total} free`;
+    }
     const occVal = Math.min(100, Math.max(0, rec.occupancy));
     progressEl.style.width = `${occVal}%`;
     progressEl.style.background = statusColor(rec.crowd_status);
@@ -507,21 +478,32 @@ function renderCoachCards(coachesDetail, suggestedCoachId, camerasList) {
         tile.addEventListener("click", () => {
             coachFilter.value = coachFilter.value === item.coach_id ? "ALL" : item.coach_id;
             if (fromStationSelect && toStationSelect) {
-    fromStationSelect.addEventListener("change", updateJourneyPlan);
-    toStationSelect.addEventListener("change", updateJourneyPlan);
-}
+                fromStationSelect.addEventListener("change", updateJourneyPlan);
+                toStationSelect.addEventListener("change", updateJourneyPlan);
+            }
 
-if (swapStationsBtn && fromStationSelect && toStationSelect) {
-    swapStationsBtn.addEventListener("click", () => {
-        const tmp = fromStationSelect.value;
-        fromStationSelect.value = toStationSelect.value;
-        toStationSelect.value = tmp;
-        updateJourneyPlan();
-    });
-}
+            if (swapStationsBtn && fromStationSelect && toStationSelect) {
+                swapStationsBtn.addEventListener("click", () => {
+                    const tmp = fromStationSelect.value;
+                    fromStationSelect.value = toStationSelect.value;
+                    toStationSelect.value = tmp;
+                    updateJourneyPlan();
+                });
+            }
 
-loadStationsAndJourney();
-refreshDashboard();
+            const checkRouteBtn = document.getElementById("checkRouteBtn");
+            if (checkRouteBtn) {
+                checkRouteBtn.addEventListener("click", async () => {
+                    await Promise.all([updateJourneyPlan(), refreshDashboard()]);
+                    const trainCard = document.getElementById("trainCard");
+                    if (trainCard) {
+                        trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }
+                });
+            }
+
+            loadStationsAndJourney();
+            refreshDashboard();
         });
 
         const top = document.createElement("div");
@@ -571,6 +553,19 @@ refreshDashboard();
         fill.style.background = item.has_data ? statusColor(item.crowd_status) : "var(--border)";
         track.appendChild(fill);
 
+        const spaceRow = document.createElement("div");
+        spaceRow.className = "coach-space-row";
+        const seatsSpan = document.createElement("span");
+        seatsSpan.textContent = item.has_data
+            ? `Seats: ${item.seats_available}/${item.seats_total}`
+            : `Seats: --/${item.seats_total || 12}`;
+        const standSpan = document.createElement("span");
+        standSpan.textContent = item.has_data
+            ? `Stand: ${item.standing_available}/${item.standing_total}`
+            : `Stand: --/${item.standing_total || 8}`;
+        spaceRow.appendChild(seatsSpan);
+        spaceRow.appendChild(standSpan);
+
         const camInfo = camByCoach.get(item.coach_id);
         const camStatus = ((camInfo && camInfo.status) || item.camera_status || "OFFLINE").toUpperCase();
         const camRow = document.createElement("div");
@@ -594,6 +589,7 @@ refreshDashboard();
         tile.appendChild(top);
         tile.appendChild(metrics);
         tile.appendChild(track);
+        tile.appendChild(spaceRow);
         tile.appendChild(camRow);
         grid.appendChild(tile);
     });
@@ -643,6 +639,11 @@ async function updateJourneyPlan() {
     if (platformLabel && plan.platform) {
         const dirText = plan.direction ? ` \u2022 ${plan.direction.toUpperCase()}` : "";
         platformLabel.textContent = `PLATFORM ${plan.platform}${dirText}`;
+    }
+
+    const etaEl = document.getElementById("upcomingEtaText");
+    if (etaEl && plan.upcoming_eta) {
+        etaEl.textContent = `Upcoming Metro: ${plan.upcoming_eta}`;
     }
 
     const pathEl = document.getElementById("journeyPath");
@@ -822,27 +823,44 @@ document.querySelectorAll(".nav-tab").forEach(tab => {
     });
 });
 
+window.addEventListener("resize", () => {
+    if (crowdChart) {
+        crowdChart.resize();
+    }
+});
+
 document.querySelectorAll(".pos-btn").forEach(btn => {
     btn.addEventListener("click", () => {
         document.querySelectorAll(".pos-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         selectedPlatformPosition = Number(btn.dataset.pos) || 1;
         if (fromStationSelect && toStationSelect) {
-    fromStationSelect.addEventListener("change", updateJourneyPlan);
-    toStationSelect.addEventListener("change", updateJourneyPlan);
-}
+            fromStationSelect.addEventListener("change", updateJourneyPlan);
+            toStationSelect.addEventListener("change", updateJourneyPlan);
+        }
 
-if (swapStationsBtn && fromStationSelect && toStationSelect) {
-    swapStationsBtn.addEventListener("click", () => {
-        const tmp = fromStationSelect.value;
-        fromStationSelect.value = toStationSelect.value;
-        toStationSelect.value = tmp;
-        updateJourneyPlan();
-    });
-}
+        if (swapStationsBtn && fromStationSelect && toStationSelect) {
+            swapStationsBtn.addEventListener("click", () => {
+                const tmp = fromStationSelect.value;
+                fromStationSelect.value = toStationSelect.value;
+                toStationSelect.value = tmp;
+                updateJourneyPlan();
+            });
+        }
 
-loadStationsAndJourney();
-refreshDashboard();
+        const checkRouteBtn = document.getElementById("checkRouteBtn");
+        if (checkRouteBtn) {
+            checkRouteBtn.addEventListener("click", async () => {
+                await Promise.all([updateJourneyPlan(), refreshDashboard()]);
+                const trainCard = document.getElementById("trainCard");
+                if (trainCard) {
+                    trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+            });
+        }
+
+        loadStationsAndJourney();
+        refreshDashboard();
     });
 });
 
@@ -861,21 +879,32 @@ refreshToggle.addEventListener("click", () => {
     refreshToggle.setAttribute("aria-pressed", String(autoRefreshEnabled));
     refreshToggle.textContent = autoRefreshEnabled ? "Live: 5s" : "Paused";
     if (autoRefreshEnabled) if (fromStationSelect && toStationSelect) {
-    fromStationSelect.addEventListener("change", updateJourneyPlan);
-    toStationSelect.addEventListener("change", updateJourneyPlan);
-}
+        fromStationSelect.addEventListener("change", updateJourneyPlan);
+        toStationSelect.addEventListener("change", updateJourneyPlan);
+    }
 
-if (swapStationsBtn && fromStationSelect && toStationSelect) {
-    swapStationsBtn.addEventListener("click", () => {
-        const tmp = fromStationSelect.value;
-        fromStationSelect.value = toStationSelect.value;
-        toStationSelect.value = tmp;
-        updateJourneyPlan();
-    });
-}
+    if (swapStationsBtn && fromStationSelect && toStationSelect) {
+        swapStationsBtn.addEventListener("click", () => {
+            const tmp = fromStationSelect.value;
+            fromStationSelect.value = toStationSelect.value;
+            toStationSelect.value = tmp;
+            updateJourneyPlan();
+        });
+    }
 
-loadStationsAndJourney();
-refreshDashboard();
+    const checkRouteBtn = document.getElementById("checkRouteBtn");
+    if (checkRouteBtn) {
+        checkRouteBtn.addEventListener("click", async () => {
+            await Promise.all([updateJourneyPlan(), refreshDashboard()]);
+            const trainCard = document.getElementById("trainCard");
+            if (trainCard) {
+                trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+        });
+    }
+
+    loadStationsAndJourney();
+    refreshDashboard();
 });
 
 exportCsvBtn.addEventListener("click", () => {
@@ -898,26 +927,48 @@ if (swapStationsBtn && fromStationSelect && toStationSelect) {
     });
 }
 
-loadStationsAndJourney();
-refreshDashboard();
-setInterval(() => {
-    if (autoRefreshEnabled) {
-        if (fromStationSelect && toStationSelect) {
-    fromStationSelect.addEventListener("change", updateJourneyPlan);
-    toStationSelect.addEventListener("change", updateJourneyPlan);
-}
-
-if (swapStationsBtn && fromStationSelect && toStationSelect) {
-    swapStationsBtn.addEventListener("click", () => {
-        const tmp = fromStationSelect.value;
-        fromStationSelect.value = toStationSelect.value;
-        toStationSelect.value = tmp;
-        updateJourneyPlan();
+const checkRouteBtn = document.getElementById("checkRouteBtn");
+if (checkRouteBtn) {
+    checkRouteBtn.addEventListener("click", async () => {
+        await Promise.all([updateJourneyPlan(), refreshDashboard()]);
+        const trainCard = document.getElementById("trainCard");
+        if (trainCard) {
+            trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
     });
 }
 
 loadStationsAndJourney();
 refreshDashboard();
+setInterval(() => {
+    if (autoRefreshEnabled) {
+        if (fromStationSelect && toStationSelect) {
+            fromStationSelect.addEventListener("change", updateJourneyPlan);
+            toStationSelect.addEventListener("change", updateJourneyPlan);
+        }
+
+        if (swapStationsBtn && fromStationSelect && toStationSelect) {
+            swapStationsBtn.addEventListener("click", () => {
+                const tmp = fromStationSelect.value;
+                fromStationSelect.value = toStationSelect.value;
+                toStationSelect.value = tmp;
+                updateJourneyPlan();
+            });
+        }
+
+        const checkRouteBtn = document.getElementById("checkRouteBtn");
+        if (checkRouteBtn) {
+            checkRouteBtn.addEventListener("click", async () => {
+                await Promise.all([updateJourneyPlan(), refreshDashboard()]);
+                const trainCard = document.getElementById("trainCard");
+                if (trainCard) {
+                    trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
+                }
+            });
+        }
+
+        loadStationsAndJourney();
+        refreshDashboard();
     }
 }, 5000);
 

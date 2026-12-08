@@ -9,11 +9,15 @@
 </head>
 <body>
     <header class="topbar">
+        <div class="topbar-accent" aria-hidden="true"></div>
         <div class="topbar-inner">
             <div class="brand">
-                <img src="/static/logo.jpg" alt="MetroFlow logo" class="brand-logo">
-                <div>
-                    <h1>MetroFlow</h1>
+                <div class="brand-logo-wrap">
+                    <img src="/static/logo.jpg" alt="MetroFlow logo" class="brand-logo">
+                </div>
+                <div class="brand-title-group">
+                    <h1>Metro<span class="brand-accent">Flow</span></h1>
+                    <span class="brand-badge">NAMMA METRO LIVE</span>
                 </div>
             </div>
 
@@ -22,11 +26,6 @@
                     <span class="pulse-dot" id="cameraDot"></span>
                     <span id="cameraStatus" class="status-text offline">Connecting...</span>
                 </div>
-
-                <button id="soundToggle" class="icon-btn" type="button" title="Toggle critical occupancy alert sound" aria-pressed="false">
-                    <span id="soundIcon">&#128263;</span>
-                    <span class="btn-label">Alerts Off</span>
-                </button>
 
                 <a href="/logout" class="logout-link" title="Sign out">Logout</a>
             </div>
@@ -88,15 +87,19 @@
 
             <div class="journey-inputs">
                 <label class="field-group">
-                    <span>Current Station (From)</span>
+                    <span>Current Address / Station (From)</span>
                     <select id="fromStationSelect" aria-label="Current station"></select>
                 </label>
 
                 <label class="field-group">
-                    <span>Destination Station (To)</span>
+                    <span>Destination Address / Station (To)</span>
                     <select id="toStationSelect" aria-label="Destination station"></select>
                 </label>
             </div>
+
+            <button id="checkRouteBtn" class="btn-primary auth-submit" type="button" style="margin-bottom: 10px;">
+                Check Upcoming Metro &amp; Coach
+            </button>
 
             <div class="journey-summary">
                 <div class="boarding-stat">
@@ -116,37 +119,16 @@
             <div id="journeyPath" class="journey-path"></div>
         </section>
 
-        <section class="card suggested-card" aria-label="Suggested Platform and Coach">
-            <div class="suggested-top">
-                <div>
-                    <span class="suggested-label" id="suggestedPlatformLabel">PLATFORM 1 &bull; SUGGESTED COACH</span>
-                    <h3 id="suggestedCoachTitle">Coach --</h3>
-                </div>
-                <span id="suggestedCoachStatus" class="pill no-data">--</span>
-            </div>
-            <div class="position-row">
-                <span class="position-label">Your Platform Position:</span>
-                <div class="segmented" id="positionSelector" role="group" aria-label="Platform position">
-                    <button type="button" class="pos-btn active" data-pos="1">P1</button>
-                    <button type="button" class="pos-btn" data-pos="2">P2</button>
-                    <button type="button" class="pos-btn" data-pos="3">P3</button>
-                    <button type="button" class="pos-btn" data-pos="4">P4</button>
-                </div>
-            </div>
-            <p class="suggested-meta" id="suggestedCoachMeta">Waiting for coach telemetry...</p>
-            <div class="progress-track" aria-hidden="true">
-                <div class="progress-fill" id="suggestedCoachProgress"></div>
-            </div>
-        </section>
-
-        <section class="card train-card" aria-label="Live Metro Route Tracking">
+        <section id="trainCard" class="card train-card" aria-label="Upcoming Metro Details">
             <div class="train-head">
                 <div>
-                    <span class="suggested-label" id="trainRouteLabel">ROUTE --</span>
+                    <span class="suggested-label" id="trainRouteLabel">UPCOMING METRO &bull; ROUTE --</span>
                     <h3 id="trainTitle">Train -- <span id="simBadge" class="sim-tag hidden">SIM</span></h3>
                 </div>
                 <span id="trainStatusBadge" class="pill no-data">--</span>
             </div>
+
+            <p class="suggested-meta" id="upcomingEtaText" style="margin: 0 0 8px;">Select your current station to see arrival ETA.</p>
 
             <div class="route-tracker">
                 <div class="station-box">
@@ -180,6 +162,39 @@
             </div>
 
             <div id="stationEventsList" class="events-list"></div>
+        </section>
+
+        <section class="card suggested-card" aria-label="Suggested Platform and Coach">
+            <div class="suggested-top">
+                <div>
+                    <span class="suggested-label" id="suggestedPlatformLabel">PLATFORM 1 &bull; SUGGESTED COACH</span>
+                    <h3 id="suggestedCoachTitle">Coach --</h3>
+                </div>
+                <span id="suggestedCoachStatus" class="pill no-data">--</span>
+            </div>
+            <div class="position-row">
+                <span class="position-label">Your Platform Position:</span>
+                <div class="segmented" id="positionSelector" role="group" aria-label="Platform position">
+                    <button type="button" class="pos-btn active" data-pos="1">P1</button>
+                    <button type="button" class="pos-btn" data-pos="2">P2</button>
+                    <button type="button" class="pos-btn" data-pos="3">P3</button>
+                    <button type="button" class="pos-btn" data-pos="4">P4</button>
+                </div>
+            </div>
+            <p class="suggested-meta" id="suggestedCoachMeta">Waiting for coach telemetry...</p>
+            <div class="seat-stand-strip">
+                <div class="boarding-stat">
+                    <span class="boarding-label">Seats Available</span>
+                    <strong class="low" id="suggestedSeats">--/--</strong>
+                </div>
+                <div class="boarding-stat">
+                    <span class="boarding-label">Standing Space</span>
+                    <strong id="suggestedStanding">--/--</strong>
+                </div>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+                <div class="progress-fill" id="suggestedCoachProgress"></div>
+            </div>
         </section>
 
         <section class="card coaches-section" aria-label="4-Coach Live Overview">

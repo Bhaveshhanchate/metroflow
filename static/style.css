@@ -65,14 +65,52 @@ body {
     gap: 10px;
 }
 
+.topbar-accent {
+    height: 3px;
+    width: 100%;
+    background: linear-gradient(90deg, #38bdf8, #8b5cf6, #38bdf8);
+    background-size: 200% 100%;
+    animation: shimmer 4s linear infinite;
+}
+
+.brand-logo-wrap {
+    padding: 2px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.55), rgba(139, 92, 246, 0.45));
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.22);
+    flex-shrink: 0;
+}
+
 .brand-logo {
-    width: 38px;
-    height: 38px;
+    display: block;
+    width: 96px;
+    height: 56px;
     border-radius: 10px;
     object-fit: cover;
     background: #000000;
-    border: 1px solid var(--border);
-    flex-shrink: 0;
+}
+
+.brand-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.brand-accent {
+    color: var(--accent);
+}
+
+.brand-badge {
+    display: inline-block;
+    width: fit-content;
+    font-size: 8.5px;
+    font-weight: 800;
+    letter-spacing: 0.09em;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid rgba(56, 189, 248, 0.28);
 }
 
 .brand-mark {
@@ -642,6 +680,24 @@ body.dark .card:hover {
 .suggested-meta {
     margin: 6px 0 6px;
     font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.seat-stand-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.coach-space-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin-top: 5px;
+    font-size: 10px;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
 }
@@ -1255,8 +1311,8 @@ body.dark .toggle-label {
 }
 
 .auth-logo {
-    width: 156px;
-    height: 86px;
+    width: 196px;
+    height: 108px;
     border-radius: 14px;
     object-fit: cover;
     background: #000000;
@@ -1549,4 +1605,168 @@ body.dark .toggle-label {
 .path-sep {
     color: var(--accent);
     font-weight: 700;
+}
+
+/* Laptop / Desktop Layout (>= 900px) */
+@media (min-width: 900px) {
+    body {
+        font-size: 14px;
+    }
+
+    .topbar {
+        max-width: 100%;
+        border-left: none;
+        border-right: none;
+    }
+
+    .topbar-inner {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 14px 3%;
+        flex-wrap: nowrap;
+    }
+
+    .brand-logo {
+        width: 118px;
+        height: 68px;
+    }
+
+    .brand h1 {
+        font-size: 20px;
+    }
+
+    .topbar-actions {
+        width: auto;
+        justify-content: flex-end;
+        gap: 12px;
+    }
+
+    .btn-label {
+        display: inline;
+    }
+
+    main {
+        max-width: 1400px;
+        padding: 22px 3% 48px;
+        border-left: none;
+        border-right: none;
+        display: grid;
+        grid-template-columns: repeat(12, 1fr);
+        gap: 18px;
+        align-items: start;
+    }
+
+    .toolbar {
+        grid-column: 1 / -1;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 0;
+    }
+
+    .toolbar-title h2 {
+        font-size: 20px;
+    }
+
+    .toolbar-controls {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .alert-banner {
+        grid-column: 1 / -1;
+        margin-bottom: 0;
+    }
+
+    .bottom-nav {
+        display: none;
+    }
+
+    .tab-panel {
+        display: contents !important;
+    }
+
+    .journey-card,
+    .suggested-card,
+    .train-card,
+    .coaches-section {
+        grid-column: span 6;
+        margin-bottom: 0;
+        height: 100%;
+    }
+
+    .journey-inputs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+    }
+
+    .stats {
+        grid-column: 1 / -1;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 16px;
+        margin-bottom: 0;
+    }
+
+    .kpi-card {
+        min-height: 126px;
+        padding: 18px 20px;
+    }
+
+    .kpi-card h2 {
+        font-size: 28px;
+    }
+
+    .insights-strip {
+        grid-column: 1 / -1;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+        margin-bottom: 0;
+    }
+
+    .insight-item {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+    }
+
+    .charts-grid {
+        grid-column: span 8;
+        margin-bottom: 0;
+    }
+
+    .chart-wrap {
+        height: 290px;
+    }
+
+    .alerts-panel {
+        grid-column: span 4;
+        margin-bottom: 0;
+        height: 100%;
+    }
+
+    .alerts-list {
+        max-height: 290px;
+    }
+
+    .records {
+        grid-column: 1 / -1;
+    }
+
+    th,
+    td {
+        padding: 12px 14px;
+        font-size: 13px;
+    }
+
+    th {
+        font-size: 11px;
+    }
+
+    .mini-bar {
+        width: 72px;
+        height: 6px;
+    }
 }
