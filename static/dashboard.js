@@ -68,6 +68,14 @@ function updateAlertBanner(latest) {
         return;
     }
 
+    const ts = new Date((latest.timestamp || "").replace(" ", "T") + "Z");
+    const ageSec = (Date.now() - ts.getTime()) / 1000;
+
+    if (!Number.isFinite(ageSec) || ageSec < 0 || ageSec > 15) {
+        alertBanner.classList.add("hidden");
+        return;
+    }
+
     const st = (latest.crowd_status || "").toUpperCase();
     if ((st === "HIGH" || st === "CRITICAL") && alertDismissedForId !== latest.id) {
         alertBanner.classList.remove("hidden");
@@ -382,7 +390,7 @@ function renderAlertsPanel(alertsData) {
 
         const title = document.createElement("span");
         title.className = "alert-row-title";
-        title.textContent = `Coach ${al.coach_id} \u2022 ${al.occupancy.toFixed(1)}% (${al.crowd_status})`;
+        title.textContent = `Coach ${al.coach_id} ? ${Number(al.occupancy || 0).toFixed(1)}% (${al.alert_type || "ALERT"})`;
 
         const timeEl = document.createElement("span");
         timeEl.className = "alert-row-time";
@@ -674,7 +682,29 @@ async function fetchJsonSafe(url) {
     }
 }
 
+let refreshRunning = false;
+let refreshPending = false;
+
 async function refreshDashboard() {
+    if (refreshRunning) {
+        refreshPending = true;
+        return;
+    }
+
+    refreshRunning = true;
+
+    try {
+        await refreshDashboardData();
+    } finally {
+        refreshRunning = false;
+        if (refreshPending) {
+            refreshPending = false;
+            refreshDashboard();
+        }
+    }
+}
+
+async function refreshDashboardData() {
     const camera = document.getElementById("cameraStatus");
     const cameraDot = document.getElementById("cameraDot");
     const coach = coachFilter.value;
@@ -834,32 +864,6 @@ document.querySelectorAll(".pos-btn").forEach(btn => {
         document.querySelectorAll(".pos-btn").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         selectedPlatformPosition = Number(btn.dataset.pos) || 1;
-        if (fromStationSelect && toStationSelect) {
-            fromStationSelect.addEventListener("change", updateJourneyPlan);
-            toStationSelect.addEventListener("change", updateJourneyPlan);
-        }
-
-        if (swapStationsBtn && fromStationSelect && toStationSelect) {
-            swapStationsBtn.addEventListener("click", () => {
-                const tmp = fromStationSelect.value;
-                fromStationSelect.value = toStationSelect.value;
-                toStationSelect.value = tmp;
-                updateJourneyPlan();
-            });
-        }
-
-        const checkRouteBtn = document.getElementById("checkRouteBtn");
-        if (checkRouteBtn) {
-            checkRouteBtn.addEventListener("click", async () => {
-                await Promise.all([updateJourneyPlan(), refreshDashboard()]);
-                const trainCard = document.getElementById("trainCard");
-                if (trainCard) {
-                    trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
-            });
-        }
-
-        loadStationsAndJourney();
         refreshDashboard();
     });
 });
@@ -877,34 +881,8 @@ refreshToggle.addEventListener("click", () => {
     autoRefreshEnabled = !autoRefreshEnabled;
     refreshToggle.classList.toggle("active", autoRefreshEnabled);
     refreshToggle.setAttribute("aria-pressed", String(autoRefreshEnabled));
-    refreshToggle.textContent = autoRefreshEnabled ? "Live: 5s" : "Paused";
-    if (autoRefreshEnabled) if (fromStationSelect && toStationSelect) {
-        fromStationSelect.addEventListener("change", updateJourneyPlan);
-        toStationSelect.addEventListener("change", updateJourneyPlan);
-    }
-
-    if (swapStationsBtn && fromStationSelect && toStationSelect) {
-        swapStationsBtn.addEventListener("click", () => {
-            const tmp = fromStationSelect.value;
-            fromStationSelect.value = toStationSelect.value;
-            toStationSelect.value = tmp;
-            updateJourneyPlan();
-        });
-    }
-
-    const checkRouteBtn = document.getElementById("checkRouteBtn");
-    if (checkRouteBtn) {
-        checkRouteBtn.addEventListener("click", async () => {
-            await Promise.all([updateJourneyPlan(), refreshDashboard()]);
-            const trainCard = document.getElementById("trainCard");
-            if (trainCard) {
-                trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
-            }
-        });
-    }
-
-    loadStationsAndJourney();
-    refreshDashboard();
+    refreshToggle.textContent = autoRefreshEnabled ? "Live: Auto" : "Paused";
+    if (autoRefreshEnabled) refreshDashboard();
 });
 
 exportCsvBtn.addEventListener("click", () => {
@@ -940,37 +918,16 @@ if (checkRouteBtn) {
 
 loadStationsAndJourney();
 refreshDashboard();
+let socketConnected = false;
+let lastPoll = Date.now();
+
 setInterval(() => {
-    if (autoRefreshEnabled) {
-        if (fromStationSelect && toStationSelect) {
-            fromStationSelect.addEventListener("change", updateJourneyPlan);
-            toStationSelect.addEventListener("change", updateJourneyPlan);
-        }
-
-        if (swapStationsBtn && fromStationSelect && toStationSelect) {
-            swapStationsBtn.addEventListener("click", () => {
-                const tmp = fromStationSelect.value;
-                fromStationSelect.value = toStationSelect.value;
-                toStationSelect.value = tmp;
-                updateJourneyPlan();
-            });
-        }
-
-        const checkRouteBtn = document.getElementById("checkRouteBtn");
-        if (checkRouteBtn) {
-            checkRouteBtn.addEventListener("click", async () => {
-                await Promise.all([updateJourneyPlan(), refreshDashboard()]);
-                const trainCard = document.getElementById("trainCard");
-                if (trainCard) {
-                    trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
-            });
-        }
-
-        loadStationsAndJourney();
+    const interval = socketConnected ? 30000 : 5000;
+    if (autoRefreshEnabled && Date.now() - lastPoll >= interval) {
+        lastPoll = Date.now();
         refreshDashboard();
     }
-}, 5000);
+}, 1000);
 
 // Live-reload watcher: reloads browser automatically when HTML, CSS, JS, or app.py changes
 let currentDevVersion = null;
@@ -990,3 +947,69 @@ async function checkDevReload() {
 }
 checkDevReload();
 setInterval(checkDevReload, 800);
+
+
+if (typeof io === "function") {
+    const metroSocket = io({
+        transports: ["websocket"]
+    });
+
+    metroSocket.on("connect", () => {
+        socketConnected = true;
+        console.log("MetroFlow WebSocket Connected");
+        if (autoRefreshEnabled) refreshDashboard();
+    });
+
+    metroSocket.on("crowd_update", () => {
+        if (autoRefreshEnabled) refreshDashboard();
+    });
+
+    metroSocket.on("disconnect", () => {
+        socketConnected = false;
+        console.log("WebSocket disconnected. REST fallback active.");
+    });
+
+    metroSocket.on("connect_error", (err) => {
+        socketConnected = false;
+        console.warn("WebSocket connection error:", err.message);
+    });
+}
+
+
+async function refreshSimulatedOccupancy() {
+    const panel = document.getElementById("simulatedCoachList");
+    if (!panel) return;
+
+    try {
+        const response = await fetch("/api/simulation/occupancy");
+        if (!response.ok) throw new Error("API unavailable");
+
+        const data = await response.json();
+        panel.replaceChildren();
+
+        for (const coach of data.coaches) {
+            const card = document.createElement("div");
+            card.style.cssText = "padding:14px;border:1px solid #64748b;border-radius:10px;";
+
+            const title = document.createElement("strong");
+            title.textContent = "Coach " + coach.coach_id;
+
+            const count = document.createElement("p");
+            count.textContent = coach.passenger_count + " / " + coach.capacity + " Passengers";
+
+            const status = document.createElement("p");
+            status.textContent = coach.occupancy + "% | " + coach.crowd_status;
+
+            card.append(title, count, status);
+            panel.appendChild(card);
+        }
+    } catch (error) {
+        panel.textContent = "Simulation data unavailable";
+    }
+}
+
+refreshSimulatedOccupancy();
+
+setInterval(() => {
+    if (autoRefreshEnabled) refreshSimulatedOccupancy();
+}, 5000);

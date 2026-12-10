@@ -214,3 +214,29 @@ def camera_status_api():
         result.append(camera)
 
     return jsonify({"cameras": result})
+
+
+@station_api.route("/api/simulation/occupancy")
+def simulation_occupancy():
+    conn = get_db_connection()
+    cur = conn.cursor(dictionary=True)
+
+    try:
+        cur.execute("""
+            SELECT coach_id, passenger_count, capacity,
+                   occupancy, crowd_status, updated_at
+            FROM simulated_occupancy
+            ORDER BY coach_id
+        """)
+        coaches = cur.fetchall()
+
+        for coach in coaches:
+            coach["updated_at"] = format_ts(coach["updated_at"])
+
+        return jsonify({
+            "simulation": True,
+            "coaches": coaches
+        })
+    finally:
+        cur.close()
+        conn.close()

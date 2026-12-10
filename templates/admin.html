@@ -58,7 +58,7 @@
                 </label>
 
                 <button id="refreshToggle" class="btn-secondary active" type="button" aria-pressed="true">
-                    Live: 5s
+                    Live: Auto
                 </button>
 
                 <button id="exportCsvBtn" class="btn-primary" type="button">
@@ -162,6 +162,16 @@
             </div>
 
             <div id="stationEventsList" class="events-list"></div>
+            <section style="margin-top:20px;">
+                <h3>Simulated Coach Occupancy</h3>
+                <p class="suggested-meta">
+                    Station simulation only - not live camera data.
+                </p>
+                <div id="simulatedCoachList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">
+                    Loading simulation data...
+                </div>
+            </section>
+
         </section>
 
         <section class="card suggested-card" aria-label="Suggested Platform and Coach">
@@ -367,6 +377,7 @@
     </nav>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.8.1/dist/socket.io.min.js"></script>
     <script src="/static/dashboard.js"></script>
 </body>
 </html>

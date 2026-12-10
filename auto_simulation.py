@@ -42,7 +42,15 @@ def run_simulation():
             if "arrived at" not in result:
                 break
 
-            print(passenger_event(5, 3))
+            conn = get_db_connection()
+            cursor = conn.cursor()
+            cursor.execute("SELECT coach_id, passenger_count FROM simulated_occupancy ORDER BY coach_id")
+            coaches = cursor.fetchall()
+            cursor.close()
+            conn.close()
+
+            for coach_id, count in coaches:
+                print(passenger_event(5, min(3, count), coach_id=coach_id))
 
         else:
             break

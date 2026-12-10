@@ -57,6 +57,21 @@ def db_session():
         conn.close()
 
 
+def initialize_simulated_coaches():
+    from config import COACHES
+
+    with db_session() as conn:
+        cur = conn.cursor()
+
+        for coach_id, config in COACHES.items():
+            cur.execute(
+                "INSERT IGNORE INTO simulated_occupancy (coach_id, capacity) VALUES (%s, %s)",
+                (coach_id, config["capacity"])
+            )
+
+        cur.close()
+
+
 def ensure_database_and_tables():
     db_name = os.getenv("MYSQL_DB", "metroflow")
     root_conn = mysql.connector.connect(**get_mysql_config(include_db=False))
@@ -152,6 +167,17 @@ def ensure_database_and_tables():
                 UNIQUE (route_id, station_order),
                 FOREIGN KEY (route_id) REFERENCES routes(route_id),
                 FOREIGN KEY (station_id) REFERENCES stations(station_id)
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS simulated_occupancy (
+                coach_id VARCHAR(32) PRIMARY KEY,
+                passenger_count INT NOT NULL DEFAULT 0,
+                capacity INT NOT NULL,
+                occupancy DOUBLE NOT NULL DEFAULT 0,
+                crowd_status VARCHAR(32) NOT NULL DEFAULT 'LOW',
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                ON UPDATE CURRENT_TIMESTAMP
             )
         """)
         c.execute("""
