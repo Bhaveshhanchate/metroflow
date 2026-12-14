@@ -1,3 +1,4 @@
+from flask_socketio import SocketIO
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 from functools import wraps
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -7,11 +8,12 @@ import os
 import time
 from datetime import datetime, timezone
 from config import COACHES
-from db import db_session, ensure_database_and_tables, format_ts, get_db_connection
+from db import initialize_simulated_coaches, db_session, ensure_database_and_tables, format_ts, get_db_connection
 from guidance import recommend_coach
 
 app = Flask(__name__)
-app.secret_key = os.getenv("METROFLOW_SECRET_KEY", "metroflow-dev-secret-key")
+socketio = SocketIO(app, async_mode="threading")
+app.secret_key = os.environ["METROFLOW_SECRET_KEY"]
 app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 BOOT_ID = str(time.time_ns())
@@ -27,6 +29,7 @@ WATCH_FILES = [
 
 try:
     ensure_database_and_tables()
+    initialize_simulated_coaches()
 except Exception as exc:
     print(f"[MetroFlow] MySQL init skipped/failed (check .env credentials): {exc}")
 
@@ -42,7 +45,7 @@ def login_required(view):
 
 def build_filter_clause(coach_id):
     if coach_id and coach_id != "ALL":
-        return "WHERE coach_id = ?", [coach_id]
+        return "WHERE coach_id = %s", [coach_id]
     return "", []
 
 
@@ -284,24 +287,7 @@ def select_suggested_coach(coaches_detail, position=1):
         details = next(c for c in eligible_online if c["coach_id"] == rec["coach_id"])
         return {**details, **rec, "stale": False}
 
-    fallback = [
-        c for c in coaches_detail
-        if c["has_data"] and c["crowd_status"] != "CRITICAL" and c["occupancy"] <= 90
-    ]
-    if not fallback:
-        return None
-
-    best = min(
-        fallback,
-        key=lambda c: c["occupancy"] + abs(c["position"] - position) * 5,
-    )
-    distance = abs(best["position"] - position)
-    return {
-        **best,
-        "walking_distance": distance,
-        "score": round(best["occupancy"] + distance * 5, 2),
-        "stale": True,
-    }
+    return None
 
 
 @app.route("/api/guidance")
@@ -324,7 +310,7 @@ def passenger_guidance():
         "passenger_position": position,
         "recommended_coach": recommended,
         "message": "Recommended coach found" if recommended
-        else "No coach data available yet"
+        else "No live coach available for recommendation"
     })
 
 
@@ -465,6 +451,45 @@ def dev_version():
 from station_api import station_api
 app.register_blueprint(station_api)
 
+
+@socketio.on("connect")
+def handle_socket_connect(auth=None):
+    if "user_id" not in session:
+        return False
+
+
+def broadcast_live_updates():
+    previous = None
+
+    while True:
+        try:
+            with db_session() as conn:
+                _, coaches, suggested = fetch_coaches_overview(conn)
+
+            payload = {
+                "coaches": coaches,
+                "suggested_coach": suggested
+            }
+
+            if payload != previous:
+                socketio.emit("crowd_update", payload)
+                previous = payload
+
+        except Exception:
+            app.logger.exception("Live update failed")
+
+        socketio.sleep(2)
+
+
+
+@app.before_request
+def protect_api_endpoints():
+    if request.path.startswith("/api/"):
+        if "user_id" not in session:
+            return jsonify({"error": "Authentication required"}), 401
+
+
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    socketio.start_background_task(broadcast_live_updates)
+    socketio.run(app, host="127.0.0.1", port=5000, debug=False, allow_unsafe_werkzeug=True)
 

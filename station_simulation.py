@@ -140,7 +140,7 @@ def arrive_next_station(train_id="T101"):
         return f"Train {train_id} arrived at {next_name}"
 
 
-def passenger_event(boarded, alighted, train_id="T101"):
+def passenger_event(boarded, alighted, train_id="T101", coach_id="C1"):
     if type(boarded) is not int or type(alighted) is not int:
         return "Invalid passenger count"
 
@@ -149,29 +149,57 @@ def passenger_event(boarded, alighted, train_id="T101"):
 
     with db_session() as conn:
         cur = conn.cursor()
+
         cur.execute(
             "SELECT current_station, train_status FROM trains WHERE train_id = %s FOR UPDATE",
-            (train_id,),
+            (train_id,)
         )
         train = cur.fetchone()
 
-        if not train:
-            cur.close()
-            return "Train not found"
-
-        station_id, status = train
-
-        if status != "ARRIVED":
+        if not train or train[1] != "ARRIVED":
             cur.close()
             return "Train must be at a station"
 
-        cur.execute("""
-            INSERT INTO station_events
-            (train_id, station_id, event_type, boarded, alighted)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (train_id, station_id, "PASSENGER_MOVEMENT", boarded, alighted))
+        cur.execute(
+            "SELECT so.passenger_count, so.capacity FROM simulated_occupancy so JOIN coaches c ON c.coach_id = so.coach_id WHERE so.coach_id = %s AND c.train_id = %s FOR UPDATE",
+            (coach_id, train_id)
+        )
+        coach = cur.fetchone()
+
+        if not coach:
+            cur.close()
+            return "Coach not found"
+
+        count, capacity = coach
+
+        if alighted > count:
+            cur.close()
+            return "Not enough passengers to alight"
+
+        count = count - alighted + boarded
+        occupancy = round(count / capacity * 100, 2)
+
+        if occupancy > 90:
+            status = "CRITICAL"
+        elif occupancy > 70:
+            status = "HIGH"
+        elif occupancy > 40:
+            status = "MODERATE"
+        else:
+            status = "LOW"
+
+        cur.execute(
+            "UPDATE simulated_occupancy SET passenger_count=%s, occupancy=%s, crowd_status=%s WHERE coach_id=%s",
+            (count, occupancy, status, coach_id)
+        )
+
+        cur.execute(
+            "INSERT INTO station_events (train_id, station_id, event_type, boarded, alighted) VALUES (%s, %s, %s, %s, %s)",
+            (train_id, train[0], "PASSENGER_MOVEMENT", boarded, alighted)
+        )
+
         cur.close()
-        return f"Boarded: {boarded} | Alighted: {alighted} | Net Change: {boarded - alighted}"
+        return f"SIMULATION | {coach_id} | Passengers: {count} | Occupancy: {occupancy}% | {status}"
 
 
 def reset_train(train_id="T101"):
