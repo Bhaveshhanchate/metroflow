@@ -612,9 +612,11 @@ async function loadStationsAndJourney() {
             optTo.textContent = st.station_name;
             toStationSelect.appendChild(optTo);
 
-            if (idx === 0) fromStationSelect.value = st.station_id;
-            if (idx === data.stations.length - 1) toStationSelect.value = st.station_id;
+            if (st.station_id === "Kempegowda Stn., Majestic") fromStationSelect.value = st.station_id;
+            if (st.station_id === "Mahatma Gandhi Road") toStationSelect.value = st.station_id;
         });
+        if (!fromStationSelect.value && data.stations[0]) fromStationSelect.value = data.stations[0].station_id;
+        if (!toStationSelect.value && data.stations[1]) toStationSelect.value = data.stations[1].station_id;
     }
     await updateJourneyPlan();
 }
@@ -935,6 +937,113 @@ if (checkRouteBtn) {
         if (trainCard) {
             trainCard.scrollIntoView({ behavior: "smooth", block: "start" });
         }
+    });
+}
+
+// Live Demo Simulator Controls
+const demoToggleBtn = document.getElementById("demoToggleBtn");
+const demoBar = document.getElementById("demoBar");
+const demoStatusMsg = document.getElementById("demoStatusMsg");
+const autoDemoBtn = document.getElementById("autoDemoBtn");
+const stepDemoBtn = document.getElementById("stepDemoBtn");
+const rushDemoBtn = document.getElementById("rushDemoBtn");
+const resetDemoBtn = document.getElementById("resetDemoBtn");
+let autoDemoTimer = null;
+
+async function runDemoStep(mode) {
+    if (demoStatusMsg) {
+        demoStatusMsg.textContent = `Running ${mode.replace("_", " ")} step...`;
+    }
+    try {
+        const res = await fetch("/api/demo/step", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode })
+        });
+        if (!res.ok) throw new Error("Demo request failed");
+        const data = await res.json();
+        if (demoStatusMsg && data.train_event) {
+            demoStatusMsg.textContent = data.train_event;
+        }
+        await Promise.all([updateJourneyPlan(), refreshDashboard()]);
+    } catch (err) {
+        if (demoStatusMsg) {
+            demoStatusMsg.textContent = "Demo step failed. Check server connection.";
+        }
+        console.error(err);
+    }
+}
+
+if (demoToggleBtn && demoBar) {
+    demoToggleBtn.addEventListener("click", () => {
+        const isOpen = !demoBar.classList.toggle("hidden");
+        demoToggleBtn.classList.toggle("active", isOpen);
+        demoToggleBtn.setAttribute("aria-pressed", String(isOpen));
+    });
+}
+
+if (autoDemoBtn) {
+    autoDemoBtn.addEventListener("click", () => {
+        if (autoDemoTimer) {
+            clearInterval(autoDemoTimer);
+            autoDemoTimer = null;
+            autoDemoBtn.classList.remove("active");
+            autoDemoBtn.textContent = "\u25B6 Auto Demo";
+            if (demoStatusMsg) demoStatusMsg.textContent = "Auto Demo paused.";
+        } else {
+            autoDemoBtn.classList.add("active");
+            autoDemoBtn.textContent = "\u23F8 Stop Auto";
+            runDemoStep("normal");
+            autoDemoTimer = setInterval(() => runDemoStep("normal"), 3000);
+        }
+    });
+}
+
+if (stepDemoBtn) stepDemoBtn.addEventListener("click", () => runDemoStep("normal"));
+if (rushDemoBtn) rushDemoBtn.addEventListener("click", () => runDemoStep("rush_hour"));
+if (resetDemoBtn) {
+    resetDemoBtn.addEventListener("click", () => {
+        if (autoDemoTimer) {
+            clearInterval(autoDemoTimer);
+            autoDemoTimer = null;
+            if (autoDemoBtn) {
+                autoDemoBtn.classList.remove("active");
+                autoDemoBtn.textContent = "\u25B6 Auto Demo";
+            }
+        }
+        runDemoStep("reset");
+    });
+}
+
+// Metro Network Map Zoom Controls
+const metroMapImg = document.getElementById("metroMapImg");
+const mapZoomIn = document.getElementById("mapZoomIn");
+const mapZoomOut = document.getElementById("mapZoomOut");
+const mapZoomReset = document.getElementById("mapZoomReset");
+let mapZoomPct = 100;
+
+function applyMapZoom() {
+    if (!metroMapImg) return;
+    metroMapImg.style.width = `${mapZoomPct}%`;
+    if (mapZoomReset) mapZoomReset.textContent = `${mapZoomPct}%`;
+}
+
+if (mapZoomIn) {
+    mapZoomIn.addEventListener("click", () => {
+        mapZoomPct = Math.min(260, mapZoomPct + 30);
+        applyMapZoom();
+    });
+}
+if (mapZoomOut) {
+    mapZoomOut.addEventListener("click", () => {
+        mapZoomPct = Math.max(100, mapZoomPct - 30);
+        applyMapZoom();
+    });
+}
+if (mapZoomReset) {
+    mapZoomReset.addEventListener("click", () => {
+        mapZoomPct = 100;
+        applyMapZoom();
     });
 }
 

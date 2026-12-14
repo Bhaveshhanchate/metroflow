@@ -33,40 +33,6 @@
     </header>
 
     <main>
-        <section class="toolbar">
-            <div class="toolbar-title">
-                <h2>Operations Dashboard</h2>
-                <span class="last-updated">Last updated: <strong id="lastUpdated">--</strong></span>
-            </div>
-
-            <div class="toolbar-controls">
-                <label class="control-group">
-                    <span>Coach</span>
-                    <select id="coachFilter" aria-label="Filter by coach">
-                        <option value="ALL">All Coaches</option>
-                    </select>
-                </label>
-
-                <label class="control-group">
-                    <span>Window</span>
-                    <select id="limitFilter" aria-label="Number of recent readings">
-                        <option value="10">Last 10</option>
-                        <option value="30" selected>Last 30</option>
-                        <option value="60">Last 60</option>
-                        <option value="120">Last 120</option>
-                    </select>
-                </label>
-
-                <button id="refreshToggle" class="btn-secondary active" type="button" aria-pressed="true">
-                    Live: 5s
-                </button>
-
-                <button id="exportCsvBtn" class="btn-primary" type="button">
-                    Export CSV
-                </button>
-            </div>
-        </section>
-
         <div id="alertBanner" class="alert-banner hidden" role="alert">
             <div class="alert-content">
                 <span class="alert-badge" id="alertLevel">HIGH</span>
@@ -209,6 +175,59 @@
         </div>
 
         <div class="tab-panel" data-tab="stats">
+        <section class="toolbar">
+            <div class="toolbar-title">
+                <h2>Operations Dashboard</h2>
+                <span class="last-updated">Last updated: <strong id="lastUpdated">--</strong></span>
+            </div>
+
+            <div class="toolbar-controls">
+                <label class="control-group">
+                    <span>Coach</span>
+                    <select id="coachFilter" aria-label="Filter by coach">
+                        <option value="ALL">All Coaches</option>
+                    </select>
+                </label>
+
+                <label class="control-group">
+                    <span>Window</span>
+                    <select id="limitFilter" aria-label="Number of recent readings">
+                        <option value="10">Last 10</option>
+                        <option value="30" selected>Last 30</option>
+                        <option value="60">Last 60</option>
+                        <option value="120">Last 120</option>
+                    </select>
+                </label>
+
+                <button id="demoToggleBtn" class="btn-secondary" type="button" aria-pressed="false">
+                    Demo Mode
+                </button>
+
+                <button id="refreshToggle" class="btn-secondary active" type="button" aria-pressed="true">
+                    Live: 5s
+                </button>
+
+                <button id="exportCsvBtn" class="btn-primary" type="button">
+                    Export CSV
+                </button>
+            </div>
+        </section>
+
+        <section id="demoBar" class="card demo-bar hidden" aria-label="Live Demo Simulator">
+            <div class="demo-bar-head">
+                <div>
+                    <span class="suggested-label">PRESENTATION / LIVE DEMO SIMULATOR</span>
+                    <p id="demoStatusMsg" class="demo-status-msg">Click Auto Demo to run a live animated simulation.</p>
+                </div>
+            </div>
+            <div class="demo-actions">
+                <button id="autoDemoBtn" class="btn-primary demo-btn" type="button">&#9654; Auto Demo</button>
+                <button id="stepDemoBtn" class="btn-secondary demo-btn" type="button">&#9197; Next Step</button>
+                <button id="rushDemoBtn" class="btn-secondary demo-btn demo-rush" type="button">&#128680; Rush Hour</button>
+                <button id="resetDemoBtn" class="btn-secondary demo-btn" type="button">&#8634; Reset</button>
+            </div>
+        </section>
+
         <section class="stats" aria-label="Live metrics">
             <article class="card kpi-card">
                 <div class="card-head">
@@ -344,6 +363,24 @@
             </div>
         </section>
         </div>
+
+        <div class="tab-panel" data-tab="map">
+        <section class="card map-card" aria-label="Bangalore Metro Network Map">
+            <div class="section-header">
+                <div>
+                    <h2>Metro Network Map</h2>
+                </div>
+                <div class="segmented" role="group" aria-label="Map zoom controls">
+                    <button id="mapZoomOut" type="button" class="seg-btn" title="Zoom out">&minus;</button>
+                    <button id="mapZoomReset" type="button" class="seg-btn active" title="Reset zoom">100%</button>
+                    <button id="mapZoomIn" type="button" class="seg-btn" title="Zoom in">+</button>
+                </div>
+            </div>
+            <div id="metroMapFrame" class="map-frame">
+                <img id="metroMapImg" src="/static/metro-map.jpg" alt="Bangalore Metro Rail Network Map" class="metro-map-img">
+            </div>
+        </section>
+        </div>
     </main>
 
     <nav class="bottom-nav" aria-label="Dashboard sections">
@@ -363,6 +400,10 @@
         <button type="button" class="nav-tab" data-target="records">
             <span class="nav-icon">&#128203;</span>
             <span class="nav-text">Records</span>
+        </button>
+        <button type="button" class="nav-tab" data-target="map">
+            <span class="nav-icon">&#128506;</span>
+            <span class="nav-text">Map</span>
         </button>
     </nav>
 

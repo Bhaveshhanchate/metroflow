@@ -1,94 +1,99 @@
 from flask import Blueprint, jsonify, request
+import random
+from alert_manager import update_alert
 from camera_monitor import get_camera_status
-from db import format_ts, get_db_connection
+from crowd_status import stabilize_status
+from db import db_session, format_ts, get_db_connection
+from metro_network import (
+    ALL_STATIONS,
+    METRO_LINES,
+    STATION_LINES,
+    estimate_fare_inr,
+    find_shortest_path,
+    resolve_station_name,
+)
+from save_data import save_crowd_data
+from station_simulation import (
+    arrive_next_station,
+    arrive_train,
+    depart_train,
+    passenger_event,
+    reset_train,
+)
 
 station_api = Blueprint("station_api", __name__)
 
 
 @station_api.route("/api/stations")
 def list_stations():
-    conn = get_db_connection()
-    cur = conn.cursor(dictionary=True)
-    cur.execute("""
-        SELECT rs.station_id, s.station_name, rs.station_order, r.route_name
-        FROM route_stations rs
-        JOIN stations s ON rs.station_id = s.station_id
-        JOIN routes r ON rs.route_id = r.route_id
-        ORDER BY rs.station_order ASC
-    """)
-    stations = cur.fetchall()
-    cur.close()
-    conn.close()
+    stations = [
+        {
+            "station_id": name,
+            "station_name": f"{name} ({'/'.join(l.replace(' Line', '') for l in STATION_LINES[name])})",
+            "lines": STATION_LINES[name],
+        }
+        for name in ALL_STATIONS
+    ]
     return jsonify({"stations": stations})
 
 
 @station_api.route("/api/journey")
 def journey_plan():
-    from_id = request.args.get("from", "S01").strip()
-    to_id = request.args.get("to", "S05").strip()
+    from_val = resolve_station_name(request.args.get("from", "Kempegowda Stn., Majestic").strip())
+    to_val = resolve_station_name(request.args.get("to", "Whitefield (Kadugodi)").strip())
+
+    path, lines_used = find_shortest_path(from_val, to_val)
+    if path is None:
+        return jsonify({"error": "Invalid station selection"}), 400
+
+    stops = len(path) - 1
+    fare_inr = estimate_fare_inr(stops)
+    route_label = " -> ".join(lines_used) if lines_used else "Metro Network"
+    direction = f"Towards {path[-1]}" if stops > 0 else "At Station"
+
+    platform = 1
+    if stops > 0 and lines_used:
+        first_line = METRO_LINES.get(lines_used[0], [])
+        if from_val in first_line and path[1] in first_line:
+            platform = 1 if first_line.index(path[1]) > first_line.index(from_val) else 2
 
     conn = get_db_connection()
     cur = conn.cursor(dictionary=True)
     cur.execute("""
-        SELECT rs.station_id, s.station_name, rs.station_order, r.route_name
-        FROM route_stations rs
-        JOIN stations s ON rs.station_id = s.station_id
-        JOIN routes r ON rs.route_id = r.route_id
-        ORDER BY rs.station_order ASC
-    """)
-    stations = cur.fetchall()
-    cur.execute("""
-        SELECT t.train_id, t.train_status, t.current_station, s.station_name, rs.station_order
+        SELECT t.train_id, t.train_status, s.station_name
         FROM trains t
         JOIN stations s ON t.current_station = s.station_id
-        JOIN route_stations rs ON t.route_id = rs.route_id AND t.current_station = rs.station_id
         WHERE t.train_id = %s
     """, ("T101",))
     train = cur.fetchone()
     cur.close()
     conn.close()
 
-    by_id = {st["station_id"]: st for st in stations}
-    if from_id not in by_id or to_id not in by_id:
-        return jsonify({"error": "Invalid station selection"}), 400
-
-    start = by_id[from_id]
-    end = by_id[to_id]
-    stops = abs(end["station_order"] - start["station_order"])
-
-    if start["station_order"] <= end["station_order"]:
-        segment = [s for s in stations if start["station_order"] <= s["station_order"] <= end["station_order"]]
-        direction = f"Towards {stations[-1]['station_name']}" if stations else ""
-        platform = 1
-    else:
-        segment = [s for s in reversed(stations) if end["station_order"] <= s["station_order"] <= start["station_order"]]
-        direction = f"Towards {stations[0]['station_name']}" if stations else ""
-        platform = 2
-
-    upcoming_eta = "Schedule active"
+    upcoming_eta = "Next train in ~3 min"
     if train:
-        diff = start["station_order"] - train["station_order"]
-        if diff == 0:
-            upcoming_eta = f"At {start['station_name']} now"
-        elif diff > 0 and platform == 1:
-            upcoming_eta = f"Arriving in ~{diff * 3} min ({diff} stop{'s' if diff > 1 else ''} away)"
-        elif diff < 0 and platform == 2:
-            d = abs(diff)
-            upcoming_eta = f"Arriving in ~{d * 3} min ({d} stop{'s' if d > 1 else ''} away)"
+        curr_name = resolve_station_name(train["station_name"])
+        if curr_name == "Majestic":
+            curr_name = "Kempegowda Stn., Majestic"
+        if curr_name == from_val:
+            upcoming_eta = f"At {from_val} now"
         else:
-            upcoming_eta = "Next train in ~6 min"
+            t_path, _ = find_shortest_path(curr_name, from_val)
+            if t_path and len(t_path) > 1:
+                t_stops = len(t_path) - 1
+                if t_stops <= 6:
+                    upcoming_eta = f"Arriving in ~{t_stops * 2} min ({t_stops} stop{'s' if t_stops > 1 else ''} away)"
 
     return jsonify({
-        "from_station": start["station_name"],
-        "to_station": end["station_name"],
-        "route": start["route_name"],
+        "from_station": from_val,
+        "to_station": to_val,
+        "route": route_label,
         "stops": stops,
-        "estimated_minutes": stops * 3,
-        "fare_inr": 0 if stops == 0 else 10 + (stops * 5),
+        "estimated_minutes": stops * 2 if stops > 0 else 0,
+        "fare_inr": fare_inr,
         "direction": direction,
         "platform": platform,
         "upcoming_eta": upcoming_eta,
-        "path": [s["station_name"] for s in segment],
+        "path": path,
     })
 
 
@@ -214,3 +219,75 @@ def camera_status_api():
         result.append(camera)
 
     return jsonify({"cameras": result})
+
+
+@station_api.route("/api/demo/step", methods=["POST"])
+def demo_step():
+    payload = request.get_json(silent=True) or {}
+    mode = (payload.get("mode") or "normal").strip().lower()
+    capacity = 20
+
+    if mode == "reset":
+        train_msg = reset_train()
+        with db_session() as conn:
+            cur = conn.cursor()
+            cur.execute("UPDATE alerts SET status = 'RESOLVED' WHERE status IN ('ACTIVE', 'UNVERIFIED')")
+            cur.close()
+        counts = {"C1": 4, "C2": 6, "C3": 5, "C4": 3}
+        for cid, cnt in counts.items():
+            occ = (cnt / capacity) * 100
+            st = stabilize_status(occ)
+            save_crowd_data(cid, cnt, capacity, occ, st)
+            update_alert(cid, occ, st)
+        return jsonify({"ok": True, "mode": mode, "train_event": train_msg})
+
+    if mode == "rush_hour":
+        counts = {"C1": 15, "C2": 19, "C3": 16, "C4": 5}
+        for cid, cnt in counts.items():
+            occ = (cnt / capacity) * 100
+            st = stabilize_status(occ)
+            save_crowd_data(cid, cnt, capacity, occ, st)
+            update_alert(cid, occ, st)
+        return jsonify({
+            "ok": True,
+            "mode": mode,
+            "train_event": "Rush hour surge simulated: Coach C2 CRITICAL (95%), Coach C4 recommended",
+        })
+
+    # Normal live simulation step: update 4 coaches + advance train along route
+    counts = {
+        "C1": random.randint(4, 14),
+        "C2": random.randint(6, 17),
+        "C3": random.randint(5, 15),
+        "C4": random.randint(2, 10),
+    }
+    for cid, cnt in counts.items():
+        occ = (cnt / capacity) * 100
+        st = stabilize_status(occ)
+        save_crowd_data(cid, cnt, capacity, occ, st)
+        update_alert(cid, occ, st)
+
+    conn = get_db_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT train_status FROM trains WHERE train_id = %s", ("T101",))
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    status = row[0] if row else "IDLE"
+    if status == "IDLE":
+        train_msg = arrive_train()
+        passenger_event(random.randint(4, 12), random.randint(1, 5))
+    elif status == "ARRIVED":
+        train_msg = depart_train()
+        if train_msg == "Final station reached":
+            reset_train()
+            train_msg = arrive_train()
+            passenger_event(random.randint(4, 10), random.randint(1, 4))
+    elif status == "IN_TRANSIT":
+        train_msg = arrive_next_station()
+        passenger_event(random.randint(3, 11), random.randint(2, 7))
+    else:
+        train_msg = reset_train()
+
+    return jsonify({"ok": True, "mode": "normal", "train_event": train_msg})
