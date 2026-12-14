@@ -19,13 +19,13 @@ let latestRecords = [];
 let crowdChart = null;
 
 function formatTime(timestamp) {
-    return new Date(timestamp.replace(" ", "T") + "Z").toLocaleString("en-IN", {
+    return new Date(timestamp.replace(" ", "T") + "+05:30").toLocaleString("en-IN", {
         timeZone: "Asia/Kolkata"
     });
 }
 
 function formatShortTime(timestamp) {
-    return new Date(timestamp.replace(" ", "T") + "Z").toLocaleTimeString("en-IN", {
+    return new Date(timestamp.replace(" ", "T") + "+05:30").toLocaleTimeString("en-IN", {
         timeZone: "Asia/Kolkata",
         hour: "2-digit",
         minute: "2-digit",
@@ -68,7 +68,7 @@ function updateAlertBanner(latest) {
         return;
     }
 
-    const ts = new Date((latest.timestamp || "").replace(" ", "T") + "Z");
+    const ts = new Date((latest.timestamp || "").replace(" ", "T") + "+05:30");
     const ageSec = (Date.now() - ts.getTime()) / 1000;
 
     if (!Number.isFinite(ageSec) || ageSec < 0 || ageSec > 15) {
@@ -170,7 +170,7 @@ function renderTable(records) {
 }
 
 function formatHourBucket(timestamp) {
-    const d = new Date(timestamp.replace(" ", "T") + "Z");
+    const d = new Date(timestamp.replace(" ", "T") + "+05:30");
     const istKey = d.toLocaleString("en-CA", {
         timeZone: "Asia/Kolkata",
         year: "numeric",
@@ -800,7 +800,7 @@ async function refreshDashboardData() {
 
         document.getElementById("lastUpdated").textContent = formatTime(latest.timestamp);
 
-        const ts = new Date(latest.timestamp.replace(" ", "T") + "Z");
+        const ts = new Date(latest.timestamp.replace(" ", "T") + "+05:30");
         const ageSec = (Date.now() - ts.getTime()) / 1000;
         const isOnline = ageSec >= 0 && ageSec <= 15;
 

@@ -236,7 +236,7 @@ def fetch_coaches_overview(conn):
                 ts_val = item["timestamp"]
                 timestamp = ts_val if isinstance(ts_val, datetime) else datetime.fromisoformat(str(ts_val))
                 if timestamp.tzinfo is None:
-                    timestamp = timestamp.replace(tzinfo=timezone.utc)
+                    timestamp = timestamp.astimezone()
 
                 age = (datetime.now(timezone.utc) - timestamp).total_seconds()
                 item["camera_status"] = (
@@ -491,5 +491,5 @@ def protect_api_endpoints():
 
 if __name__ == "__main__":
     socketio.start_background_task(broadcast_live_updates)
-    socketio.run(app, host="127.0.0.1", port=5000, debug=False, allow_unsafe_werkzeug=True)
+    socketio.run(app, host="0.0.0.0", port=5000, debug=False, allow_unsafe_werkzeug=True)
 
