@@ -1,9 +1,6 @@
 from flask import Blueprint, jsonify, request
-import random
-from alert_manager import update_alert
 from camera_monitor import get_camera_status
-from crowd_status import stabilize_status
-from db import db_session, format_ts, get_db_connection
+from db import format_ts, get_db_connection
 from metro_network import (
     ALL_STATIONS,
     METRO_LINES,
@@ -11,14 +8,6 @@ from metro_network import (
     estimate_fare_inr,
     find_shortest_path,
     resolve_station_name,
-)
-from save_data import save_crowd_data
-from station_simulation import (
-    arrive_next_station,
-    arrive_train,
-    depart_train,
-    passenger_event,
-    reset_train,
 )
 
 station_api = Blueprint("station_api", __name__)
@@ -219,78 +208,6 @@ def camera_status_api():
         result.append(camera)
 
     return jsonify({"cameras": result})
-
-
-@station_api.route("/api/demo/step", methods=["POST"])
-def demo_step():
-    payload = request.get_json(silent=True) or {}
-    mode = (payload.get("mode") or "normal").strip().lower()
-    capacity = 20
-
-    if mode == "reset":
-        train_msg = reset_train()
-        with db_session() as conn:
-            cur = conn.cursor()
-            cur.execute("UPDATE alerts SET status = 'RESOLVED' WHERE status IN ('ACTIVE', 'UNVERIFIED')")
-            cur.close()
-        counts = {"C1": 4, "C2": 6, "C3": 5, "C4": 3}
-        for cid, cnt in counts.items():
-            occ = (cnt / capacity) * 100
-            st = stabilize_status(occ)
-            save_crowd_data(cid, cnt, capacity, occ, st)
-            update_alert(cid, occ, st)
-        return jsonify({"ok": True, "mode": mode, "train_event": train_msg})
-
-    if mode == "rush_hour":
-        counts = {"C1": 15, "C2": 19, "C3": 16, "C4": 5}
-        for cid, cnt in counts.items():
-            occ = (cnt / capacity) * 100
-            st = stabilize_status(occ)
-            save_crowd_data(cid, cnt, capacity, occ, st)
-            update_alert(cid, occ, st)
-        return jsonify({
-            "ok": True,
-            "mode": mode,
-            "train_event": "Rush hour surge simulated: Coach C2 CRITICAL (95%), Coach C4 recommended",
-        })
-
-    # Normal live simulation step: update 4 coaches + advance train along route
-    counts = {
-        "C1": random.randint(4, 14),
-        "C2": random.randint(6, 17),
-        "C3": random.randint(5, 15),
-        "C4": random.randint(2, 10),
-    }
-    for cid, cnt in counts.items():
-        occ = (cnt / capacity) * 100
-        st = stabilize_status(occ)
-        save_crowd_data(cid, cnt, capacity, occ, st)
-        update_alert(cid, occ, st)
-
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("SELECT train_status FROM trains WHERE train_id = %s", ("T101",))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-
-    status = row[0] if row else "IDLE"
-    if status == "IDLE":
-        train_msg = arrive_train()
-        passenger_event(random.randint(4, 12), random.randint(1, 5))
-    elif status == "ARRIVED":
-        train_msg = depart_train()
-        if train_msg == "Final station reached":
-            reset_train()
-            train_msg = arrive_train()
-            passenger_event(random.randint(4, 10), random.randint(1, 4))
-    elif status == "IN_TRANSIT":
-        train_msg = arrive_next_station()
-        passenger_event(random.randint(3, 11), random.randint(2, 7))
-    else:
-        train_msg = reset_train()
-
-    return jsonify({"ok": True, "mode": "normal", "train_event": train_msg})
 
 
 @station_api.route("/api/simulation/occupancy")

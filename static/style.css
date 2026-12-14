@@ -322,6 +322,11 @@ main {
     background: transparent;
 }
 
+select option {
+    background: #ffffff;
+    color: #000000;
+}
+
 /* Alert Banner */
 .alert-banner {
     display: flex;
@@ -333,47 +338,6 @@ main {
     margin-bottom: 20px;
     border: 1px solid var(--high);
     background: var(--high-bg);
-}
-
-/* Live Demo Simulator Bar */
-.demo-bar {
-    margin-bottom: 12px;
-    padding: 12px 14px;
-    border-color: var(--accent);
-    background: linear-gradient(135deg, var(--accent-soft), var(--card));
-}
-
-.demo-bar.hidden {
-    display: none;
-}
-
-.demo-status-msg {
-    margin: 2px 0 8px;
-    font-size: 11px;
-    color: var(--muted);
-}
-
-.demo-actions {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-}
-
-.demo-btn {
-    padding: 8px 10px;
-    font-size: 11.5px;
-    text-align: center;
-}
-
-.demo-btn.active {
-    background: var(--low-bg);
-    border-color: var(--low);
-    color: var(--low);
-}
-
-.demo-rush:hover {
-    border-color: var(--critical);
-    color: var(--critical);
 }
 
 /* Metro Network Map */
@@ -1738,20 +1702,10 @@ body.dark .toggle-label {
         gap: 10px;
     }
 
-    .demo-bar {
-        grid-column: 1 / -1;
-        order: -2;
-        margin-bottom: 0;
-    }
-
     .alert-banner {
         grid-column: 1 / -1;
         order: -1;
         margin-bottom: 0;
-    }
-
-    .demo-actions {
-        grid-template-columns: repeat(4, 1fr);
     }
 
     .bottom-nav {
